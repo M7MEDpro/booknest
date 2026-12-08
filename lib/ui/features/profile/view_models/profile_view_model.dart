@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:booknest/app/providers/app_providers.dart';
@@ -12,6 +13,7 @@ class ProfileState extends Equatable {
   const ProfileState({
     this.isSaving = false,
     this.statusMessage,
+    this.isError = false,
     this.profile,
     this.completedBooksCount = 0,
     this.isOffline = false,
@@ -24,16 +26,19 @@ class ProfileState extends Equatable {
   /// Latest confirmation or error message from profile operations.
   final String? statusMessage;
 
+  /// Whether [statusMessage] describes an error condition.
+  final bool isError;
+
   /// Active [UserProfile] being edited.
   final UserProfile? profile;
 
   /// Total completed books determining the reader's [ReadingTierBadge].
   final int completedBooksCount;
 
-  /// Whether the app is currently operating in offline fallback mode.
+  /// Whether the app is currently operating against local cache.
   final bool isOffline;
 
-  /// Count of pending offline mutations queued for cloud synchronization.
+  /// Count of pending mutations awaiting background replay.
   final int pendingSyncCount;
 
   /// Highest reading tier unlocked by the reader.
@@ -45,6 +50,7 @@ class ProfileState extends Equatable {
     bool? isSaving,
     String? statusMessage,
     bool clearStatus = false,
+    bool? isError,
     UserProfile? profile,
     int? completedBooksCount,
     bool? isOffline,
@@ -53,6 +59,7 @@ class ProfileState extends Equatable {
     return ProfileState(
       isSaving: isSaving ?? this.isSaving,
       statusMessage: clearStatus ? null : (statusMessage ?? this.statusMessage),
+      isError: isError ?? this.isError,
       profile: profile ?? this.profile,
       completedBooksCount: completedBooksCount ?? this.completedBooksCount,
       isOffline: isOffline ?? this.isOffline,
@@ -64,6 +71,7 @@ class ProfileState extends Equatable {
   List<Object?> get props => [
     isSaving,
     statusMessage,
+    isError,
     profile,
     completedBooksCount,
     isOffline,
@@ -71,8 +79,10 @@ class ProfileState extends Equatable {
   ];
 }
 
-/// Riverpod ViewModel managing profile settings, reading goal, avatars, and sync.
+/// Riverpod ViewModel managing reader Settings, profile handle, goal, theme, and backups.
 class ProfileViewModel extends Notifier<ProfileState> {
+  static final RegExp _handlePattern = RegExp(r'^[a-z0-9][a-z0-9_-]{2,31}$');
+
   @override
   ProfileState build() {
     final userId = ref.watch(
@@ -84,6 +94,17 @@ class ProfileViewModel extends Notifier<ProfileState> {
       }
     });
     return ProfileState(profile: ref.read(authViewModelProvider).currentUser);
+  }
+
+  /// Normalizes a typed handle by trimming spaces, stripping leading `@`, and lowercasing.
+  static String normalizeHandle(String raw) {
+    return raw.trim().replaceFirst(RegExp(r'^@+'), '').toLowerCase();
+  }
+
+  /// Validates [handle]; returns `true` for valid slugs or empty handle.
+  static bool isValidHandle(String handle) {
+    final clean = normalizeHandle(handle);
+    return clean.isEmpty || _handlePattern.hasMatch(clean);
   }
 
   /// Loads the latest reader profile and completed book count.
@@ -111,7 +132,7 @@ class ProfileViewModel extends Notifier<ProfileState> {
   }
 
   /// Updates display preferences, goal, theme, and MAL-style public profile settings.
-  Future<void> savePreferences({
+  Future<bool> savePreferences({
     required String displayName,
     required int annualGoal,
     required String themeMode,
@@ -119,7 +140,28 @@ class ProfileViewModel extends Notifier<ProfileState> {
     String? bio,
     bool? isPublic,
   }) async {
-    state = state.copyWith(isSaving: true, clearStatus: true);
+    final cleanedHandle = username == null ? null : normalizeHandle(username);
+    if (cleanedHandle != null &&
+        cleanedHandle.isNotEmpty &&
+        !_handlePattern.hasMatch(cleanedHandle)) {
+      state = state.copyWith(
+        isSaving: false,
+        isError: true,
+        statusMessage:
+            'Username must be 3–32 lowercase letters, numbers, hyphens, or underscores.',
+      );
+      return false;
+    }
+    if (annualGoal < 1 || annualGoal > 1000) {
+      state = state.copyWith(
+        isSaving: false,
+        isError: true,
+        statusMessage: 'Annual goal must be between 1 and 1000 books.',
+      );
+      return false;
+    }
+
+    state = state.copyWith(isSaving: true, clearStatus: true, isError: false);
     try {
       final updated = await ref
           .read(authRepositoryProvider)
@@ -129,55 +171,51 @@ class ProfileViewModel extends Notifier<ProfileState> {
                 : displayName.trim(),
             annualReadingGoal: annualGoal.clamp(1, 1000),
             themeMode: themeMode,
-            username: username,
-            bio: bio,
+            username: cleanedHandle,
+            bio: bio?.trim(),
             isPublic: isPublic,
           );
       ref.read(authViewModelProvider.notifier).applyProfileUpdate(updated);
       state = state.copyWith(
         isSaving: false,
+        isError: false,
         profile: updated,
         statusMessage: 'Profile & reading goal updated.',
       );
       await ref.read(dashboardViewModelProvider.notifier).load();
       await ref.read(analyticsViewModelProvider.notifier).load();
+      return true;
     } catch (error) {
+      final cleanMsg = error
+          .toString()
+          .replaceFirst('AppAuthException: ', '')
+          .replaceFirst('Exception: ', '');
       state = state.copyWith(
         isSaving: false,
-        statusMessage: 'Unable to save profile: $error',
+        isError: true,
+        statusMessage: cleanMsg,
       );
+      return false;
     }
   }
 
-  /// Toggles 100% local Hive-only offline operation and refreshes active data.
-  Future<void> setFullyOfflineMode(bool enabled) async {
-    state = state.copyWith(isSaving: true, clearStatus: true);
-    try {
-      await ref.read(fullyOfflineModeProvider.notifier).setEnabled(enabled);
-      final realtime = ref.read(realtimeSyncServiceProvider);
-      if (realtime != null) {
-        if (enabled) {
-          await realtime.unsubscribe();
-        } else if (state.profile != null) {
-          await realtime.subscribeForUser(state.profile!.userId);
-        }
-      }
-      await load();
-      await ref.read(dashboardViewModelProvider.notifier).load();
-      await ref.read(libraryViewModelProvider.notifier).loadLibrary();
-      await ref.read(analyticsViewModelProvider.notifier).load();
-      state = state.copyWith(
-        isSaving: false,
-        statusMessage: enabled
-            ? 'Fully offline mode enabled. All reads and writes stay in local Hive storage.'
-            : 'Cloud sync mode restored.',
-      );
-    } catch (error) {
-      state = state.copyWith(
-        isSaving: false,
-        statusMessage: 'Failed to toggle offline mode: $error',
-      );
+  /// Applies and persists the theme selection immediately when toggled in Settings.
+  Future<void> updateThemeImmediately(String themeMode) async {
+    final current =
+        state.profile ?? ref.read(authViewModelProvider).currentUser;
+    if (current == null) {
+      return;
     }
+    final optimistic = current.copyWith(themeMode: themeMode);
+    ref.read(authViewModelProvider.notifier).applyProfileUpdate(optimistic);
+    state = state.copyWith(
+      profile: optimistic,
+      clearStatus: true,
+      isError: false,
+    );
+    unawaited(
+      ref.read(authRepositoryProvider).updateProfile(themeMode: themeMode),
+    );
   }
 
   /// Exports all cached Hive data for the active reader as a JSON backup map + optional file path.
@@ -194,6 +232,7 @@ class ProfileViewModel extends Notifier<ProfileState> {
         .read(localBackupFileServiceProvider)
         .saveBackupFile(payload);
     state = state.copyWith(
+      isError: false,
       statusMessage: filePath != null
           ? 'Backup exported to $filePath'
           : 'Backup JSON prepared for export.',
@@ -207,7 +246,7 @@ class ProfileViewModel extends Notifier<ProfileState> {
         state.profile?.userId ??
         ref.read(authViewModelProvider).currentUser?.userId ??
         'offline-local-reader';
-    state = state.copyWith(isSaving: true, clearStatus: true);
+    state = state.copyWith(isSaving: true, clearStatus: true, isError: false);
     try {
       final count = await ref
           .read(localCacheServiceProvider)
@@ -226,12 +265,14 @@ class ProfileViewModel extends Notifier<ProfileState> {
       await ref.read(analyticsViewModelProvider.notifier).load();
       state = state.copyWith(
         isSaving: false,
-        statusMessage: 'Imported $count books into local Hive storage.',
+        isError: false,
+        statusMessage: 'Imported $count books into your library.',
       );
       return count;
     } catch (error) {
       state = state.copyWith(
         isSaving: false,
+        isError: true,
         statusMessage: 'Import failed: $error',
       );
       rethrow;
@@ -243,7 +284,7 @@ class ProfileViewModel extends Notifier<ProfileState> {
     required Uint8List bytes,
     required String fileExtension,
   }) async {
-    state = state.copyWith(isSaving: true, clearStatus: true);
+    state = state.copyWith(isSaving: true, clearStatus: true, isError: false);
     try {
       final updated = await ref
           .read(authRepositoryProvider)
@@ -251,40 +292,39 @@ class ProfileViewModel extends Notifier<ProfileState> {
       ref.read(authViewModelProvider.notifier).applyProfileUpdate(updated);
       state = state.copyWith(
         isSaving: false,
+        isError: false,
         profile: updated,
         statusMessage: 'Profile avatar updated.',
       );
     } catch (error) {
       state = state.copyWith(
         isSaving: false,
+        isError: true,
         statusMessage: 'Avatar upload failed: $error',
       );
     }
   }
 
-  /// Flushes pending offline mutations to the cloud backend.
+  /// Flushes queued changes in the background cleanly.
   Future<void> syncPendingChanges() async {
     final uid = state.profile?.userId;
     if (uid == null) {
       return;
     }
-    state = state.copyWith(isSaving: true);
     try {
       final bookRepo = ref.read(bookRepositoryProvider);
       final synced = await bookRepo.syncPendingChanges(uid);
       state = state.copyWith(
-        isSaving: false,
         isOffline: bookRepo.isOffline,
         pendingSyncCount: bookRepo.pendingSyncCount,
-        statusMessage: synced > 0
-            ? 'Synced $synced offline changes to cloud.'
-            : 'All reading data is up to date.',
       );
-      await ref.read(dashboardViewModelProvider.notifier).load();
-      await ref.read(libraryViewModelProvider.notifier).loadLibrary();
-      await ref.read(analyticsViewModelProvider.notifier).load();
-    } finally {
-      state = state.copyWith(isSaving: false);
+      if (synced > 0) {
+        await ref.read(dashboardViewModelProvider.notifier).load();
+        await ref.read(libraryViewModelProvider.notifier).loadLibrary();
+        await ref.read(analyticsViewModelProvider.notifier).load();
+      }
+    } catch (_) {
+      // Remain silently offline until connectivity returns.
     }
   }
 

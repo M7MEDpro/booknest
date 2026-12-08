@@ -99,6 +99,90 @@ class _RegisterViewState extends ConsumerState<RegisterView> {
                       ),
                     ),
                     const SizedBox(height: 20),
+                    if (authState.infoMessage != null)
+                      Semantics(
+                        liveRegion: true,
+                        container: true,
+                        child: Container(
+                          key: const ValueKey('register_confirmation_banner'),
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: palette.sage.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: palette.sage.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    LucideIcons.mailCheck,
+                                    size: 17,
+                                    color: palette.sage,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      authState.infoMessage!,
+                                      style: BookNestTypography.sans(
+                                        fontSize: 12.5,
+                                        color: palette.inkPrimary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  if (authState.pendingConfirmationEmail !=
+                                      null)
+                                    OutlinedButton.icon(
+                                      key: const ValueKey(
+                                        'resend_confirmation_btn',
+                                      ),
+                                      onPressed: authState.isLoading
+                                          ? null
+                                          : () => ref
+                                                .read(
+                                                  authViewModelProvider
+                                                      .notifier,
+                                                )
+                                                .resendConfirmationEmail(),
+                                      icon: const Icon(
+                                        LucideIcons.refreshCw,
+                                        size: 14,
+                                      ),
+                                      label: const Text(
+                                        'Resend confirmation email',
+                                      ),
+                                    ),
+                                  FilledButton(
+                                    key: const ValueKey(
+                                      'confirmation_go_to_login_btn',
+                                    ),
+                                    onPressed: () {
+                                      ref
+                                          .read(authViewModelProvider.notifier)
+                                          .clearError();
+                                      context.go('/login');
+                                    },
+                                    child: const Text('Go to Sign In'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     if (authState.errorMessage != null)
                       Semantics(
                         liveRegion: true,

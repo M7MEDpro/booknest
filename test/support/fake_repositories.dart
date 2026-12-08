@@ -24,6 +24,7 @@ class FakeAuthRepository implements AuthRepository {
   FakeAuthRepository({
     UserProfile? initialUser,
     this._hasValidSession = true,
+    this.requireEmailConfirmation = false,
   }) : _currentUser = initialUser;
 
   final StreamController<UserProfile?> _controller =
@@ -33,6 +34,8 @@ class FakeAuthRepository implements AuthRepository {
 
   UserProfile? _currentUser;
   bool _hasValidSession;
+  bool requireEmailConfirmation;
+  String? lastResentEmail;
 
   set validSession(bool value) => _hasValidSession = value;
 
@@ -79,10 +82,22 @@ class FakeAuthRepository implements AuthRepository {
     );
     _accounts[normalizedEmail] = profile;
     _passwords[normalizedEmail] = password;
+    if (requireEmailConfirmation) {
+      throw EmailConfirmationRequiredException(
+        email: normalizedEmail,
+        message:
+            'Account created! Check $normalizedEmail for your confirmation link, then sign in.',
+      );
+    }
     _currentUser = profile;
     _hasValidSession = true;
     _controller.add(profile);
     return profile;
+  }
+
+  @override
+  Future<void> resendConfirmationEmail(String email) async {
+    lastResentEmail = email.trim();
   }
 
   @override
@@ -151,12 +166,25 @@ class FakeAuthRepository implements AuthRepository {
     if (existing == null) {
       throw const AppAuthException('No active user session.');
     }
+    final cleanedUsername = username
+        ?.trim()
+        .replaceFirst(RegExp(r'^@+'), '')
+        .toLowerCase();
+    if (cleanedUsername != null &&
+        cleanedUsername.isNotEmpty &&
+        !RegExp(r'^[a-z0-9][a-z0-9_-]{2,31}$').hasMatch(cleanedUsername)) {
+      throw const AppAuthException(
+        'Username must be 3–32 lowercase letters, numbers, hyphens, or underscores.',
+      );
+    }
     final updated = existing.copyWith(
       displayName: displayName,
       annualReadingGoal: annualReadingGoal,
       avatarUrl: avatarUrl,
       themeMode: themeMode,
-      username: username,
+      username: cleanedUsername != null && cleanedUsername.isEmpty
+          ? null
+          : cleanedUsername,
       bio: bio,
       isPublic: isPublic,
     );

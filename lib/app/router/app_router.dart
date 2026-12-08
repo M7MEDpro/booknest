@@ -5,6 +5,7 @@ import 'package:booknest/domain/models/shelf_status.dart';
 import 'package:booknest/ui/core/theme/booknest_colors.dart';
 import 'package:booknest/ui/core/theme/booknest_typography.dart';
 import 'package:booknest/ui/core/widgets/booknest_logo_mark.dart';
+import 'package:booknest/ui/core/widgets/booknest_skeleton.dart';
 import 'package:booknest/ui/core/widgets/floating_glass_nav_bar.dart';
 import 'package:booknest/ui/features/analytics/views/analytics_view.dart';
 import 'package:booknest/ui/features/auth/view_models/auth_view_model.dart';
@@ -35,7 +36,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     initialLocation: '/dashboard',
     refreshListenable: refreshListenable,
     redirect: (context, state) {
-      final isLoggedIn = ref.read(authViewModelProvider).isAuthenticated;
+      final authState = ref.read(authViewModelProvider);
+      final isLoggedIn = authState.isAuthenticated;
       final location = state.matchedLocation;
       final isAuthRoute = location == '/login' || location == '/register';
       final isPublicRoute = location.startsWith('/u/');
@@ -43,10 +45,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       if (isPublicRoute) {
         return null;
       }
+      if (authState.isInitializing && !isLoggedIn) {
+        return location == '/boot' ? null : '/boot';
+      }
       if (!isLoggedIn && !isAuthRoute) {
         return '/login';
       }
-      if (isLoggedIn && isAuthRoute) {
+      if (isLoggedIn && (isAuthRoute || location == '/boot')) {
         return '/dashboard';
       }
       if (isLoggedIn &&
@@ -61,9 +66,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(
-        path: '/login',
-        builder: (context, state) => const LoginView(),
+        path: '/boot',
+        builder: (context, state) => const BookNestAppLoadingSkeleton(),
       ),
+      GoRoute(path: '/login', builder: (context, state) => const LoginView()),
       GoRoute(
         path: '/register',
         builder: (context, state) => const RegisterView(),
@@ -71,6 +77,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       if (dashboardOnly)
         ShellRoute(
           builder: (context, state, child) => _DashboardOnlyWebShell(
+            currentLocation: state.matchedLocation,
             onAddBook: () => context.push('/library/add'),
             body: child,
           ),
@@ -84,8 +91,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 onOpenLibraryWithStatus: (_) {},
                 onOpenLibraryWithCustomShelf: (_) {},
                 onOpenAnalytics: () {},
-                onOpenProfile: () {},
+                onOpenProfile: () => context.go('/settings'),
               ),
+            ),
+            GoRoute(
+              path: '/settings',
+              builder: (context, state) =>
+                  const ProfileView(isSettingsPage: true),
             ),
           ],
         )
@@ -183,8 +195,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 });
 
 class _DashboardOnlyWebShell extends ConsumerWidget {
-  const _DashboardOnlyWebShell({required this.onAddBook, required this.body});
+  const _DashboardOnlyWebShell({
+    required this.currentLocation,
+    required this.onAddBook,
+    required this.body,
+  });
 
+  final String currentLocation;
   final VoidCallback onAddBook;
   final Widget body;
 
@@ -200,35 +217,6 @@ class _DashboardOnlyWebShell extends ConsumerWidget {
     unawaited(
       ref.read(authRepositoryProvider).updateProfile(themeMode: nextMode),
     );
-  }
-
-  Future<void> _openProfileDialog(BuildContext context, WidgetRef ref) async {
-    final user = ref.read(authViewModelProvider).currentUser;
-    if (user == null) {
-      return;
-    }
-    final saved = await showDialog<_DesktopProfileResult>(
-      context: context,
-      builder: (_) => _EditDesktopProfileDialog(
-        initialDisplayName: user.displayName,
-        initialUsername: user.username,
-        initialBio: user.bio,
-        initialGoal: user.annualReadingGoal,
-        initialIsPublic: user.isPublic,
-      ),
-    );
-    if (saved == null) {
-      return;
-    }
-    await ref
-        .read(dashboardViewModelProvider.notifier)
-        .updateReaderProfile(
-          displayName: saved.displayName,
-          username: saved.username,
-          bio: saved.bio,
-          annualReadingGoal: saved.annualGoal,
-          isPublic: saved.isPublic,
-        );
   }
 
   Future<void> _copyPublicUrl(BuildContext context, String username) async {
@@ -251,6 +239,7 @@ class _DashboardOnlyWebShell extends ConsumerWidget {
         authState.themeMode == ThemeMode.dark ||
         (authState.themeMode == ThemeMode.system &&
             MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+    final isSettings = currentLocation == '/settings';
 
     return Scaffold(
       backgroundColor: palette.canvas,
@@ -272,12 +261,15 @@ class _DashboardOnlyWebShell extends ConsumerWidget {
                 ? (annualFinished / annualGoal).clamp(0.0, 1.0)
                 : 0.0;
             final user = authState.currentUser;
+            final initialChar = (user?.displayName ?? 'R').trim().isNotEmpty
+                ? (user?.displayName ?? 'R').trim()[0].toUpperCase()
+                : 'R';
 
             return Row(
               children: [
                 Container(
                   key: const ValueKey('dashboard_desktop_sidebar'),
-                  width: 256,
+                  width: 264,
                   decoration: BoxDecoration(
                     color: palette.surface,
                     border: Border(right: BorderSide(color: palette.border)),
@@ -328,14 +320,30 @@ class _DashboardOnlyWebShell extends ConsumerWidget {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 24),
+                                const SizedBox(height: 22),
                                 FilledButton.icon(
                                   key: const ValueKey('quick_add_book_fab'),
                                   onPressed: onAddBook,
                                   icon: const Icon(LucideIcons.plus, size: 16),
                                   label: const Text('Add book'),
                                 ),
-                                const SizedBox(height: 24),
+                                const SizedBox(height: 16),
+                                _SidebarNavTile(
+                                  key: const ValueKey('sidebar_nav_dashboard'),
+                                  icon: LucideIcons.layoutDashboard,
+                                  label: 'Dashboard',
+                                  selected: !isSettings,
+                                  onTap: () => context.go('/dashboard'),
+                                ),
+                                const SizedBox(height: 4),
+                                _SidebarNavTile(
+                                  key: const ValueKey('sidebar_nav_settings'),
+                                  icon: LucideIcons.settings,
+                                  label: 'Settings',
+                                  selected: isSettings,
+                                  onTap: () => context.go('/settings'),
+                                ),
+                                const SizedBox(height: 18),
                                 Container(
                                   padding: const EdgeInsets.all(14),
                                   decoration: BoxDecoration(
@@ -437,7 +445,7 @@ class _DashboardOnlyWebShell extends ConsumerWidget {
                           ),
                         ),
                         Container(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
                           decoration: BoxDecoration(
                             border: Border(
                               top: BorderSide(color: palette.border),
@@ -450,22 +458,36 @@ class _DashboardOnlyWebShell extends ConsumerWidget {
                                   key: const ValueKey(
                                     'edit_desktop_profile_btn',
                                   ),
-                                  borderRadius: BorderRadius.circular(8),
-                                  onTap: () => _openProfileDialog(context, ref),
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () => context.go('/settings'),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                       vertical: 4,
                                       horizontal: 4,
                                     ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisSize: MainAxisSize.min,
+                                    child: Row(
                                       children: [
-                                        Row(
-                                          children: [
-                                            Flexible(
-                                              child: Text(
+                                        CircleAvatar(
+                                          radius: 16,
+                                          backgroundColor: palette.teal
+                                              .withValues(alpha: 0.16),
+                                          child: Text(
+                                            initialChar,
+                                            style: BookNestTypography.sans(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: palette.teal,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
                                                 user?.displayName ?? 'Reader',
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
@@ -475,35 +497,21 @@ class _DashboardOnlyWebShell extends ConsumerWidget {
                                                   fontWeight: FontWeight.w500,
                                                 ),
                                               ),
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Icon(
-                                              LucideIcons.pencil,
-                                              size: 11,
-                                              color: palette.inkMuted,
-                                            ),
-                                          ],
-                                        ),
-                                        if ((user?.username ?? '').isNotEmpty)
-                                          Text(
-                                            '@${user!.username}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: BookNestTypography.sans(
-                                              fontSize: 12,
-                                              color: palette.inkMuted,
-                                            ),
-                                          )
-                                        else if ((user?.email ?? '').isNotEmpty)
-                                          Text(
-                                            user!.email,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: BookNestTypography.sans(
-                                              fontSize: 12,
-                                              color: palette.inkMuted,
-                                            ),
+                                              Text(
+                                                (user?.username ?? '')
+                                                        .isNotEmpty
+                                                    ? '@${user!.username}'
+                                                    : (user?.email ?? ''),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: BookNestTypography.sans(
+                                                  fontSize: 11.5,
+                                                  color: palette.inkMuted,
+                                                ),
+                                              ),
+                                            ],
                                           ),
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -577,7 +585,7 @@ class _DashboardOnlyWebShell extends ConsumerWidget {
                     if (!compact) ...[
                       const SizedBox(width: 8),
                       Text(
-                        'Dashboard',
+                        isSettings ? 'Settings' : 'Dashboard',
                         style: BookNestTypography.sans(
                           fontSize: 13,
                           color: palette.inkMuted,
@@ -598,6 +606,19 @@ class _DashboardOnlyWebShell extends ConsumerWidget {
                       label: Text(compact ? 'Add' : 'Add book'),
                     ),
                     const SizedBox(width: 4),
+                    IconButton(
+                      key: const ValueKey('compact_settings_btn'),
+                      tooltip: isSettings ? 'Dashboard' : 'Settings',
+                      onPressed: () =>
+                          context.go(isSettings ? '/dashboard' : '/settings'),
+                      icon: Icon(
+                        isSettings
+                            ? LucideIcons.layoutDashboard
+                            : LucideIcons.settings,
+                        size: 18,
+                        color: palette.inkSecondary,
+                      ),
+                    ),
                     IconButton(
                       key: const ValueKey('dashboard_theme_toggle_btn'),
                       tooltip: isDark
@@ -628,6 +649,55 @@ class _DashboardOnlyWebShell extends ConsumerWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _SidebarNavTile extends StatelessWidget {
+  const _SidebarNavTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = BookNestPalette.of(context);
+    return Material(
+      color: selected ? palette.surfaceTinted : Colors.transparent,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 17,
+                color: selected ? palette.terracotta : palette.inkSecondary,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                label,
+                style: BookNestTypography.sans(
+                  fontSize: 13.5,
+                  color: selected ? palette.inkPrimary : palette.inkSecondary,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -672,203 +742,4 @@ class _SidebarStatRow extends StatelessWidget {
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   void notify() => notifyListeners();
-}
-
-class _DesktopProfileResult {
-  const _DesktopProfileResult({
-    required this.displayName,
-    required this.username,
-    required this.bio,
-    required this.annualGoal,
-    required this.isPublic,
-  });
-
-  final String displayName;
-  final String username;
-  final String bio;
-  final int annualGoal;
-  final bool isPublic;
-}
-
-class _EditDesktopProfileDialog extends StatefulWidget {
-  const _EditDesktopProfileDialog({
-    required this.initialDisplayName,
-    required this.initialUsername,
-    required this.initialBio,
-    required this.initialGoal,
-    required this.initialIsPublic,
-  });
-
-  final String initialDisplayName;
-  final String initialUsername;
-  final String initialBio;
-  final int initialGoal;
-  final bool initialIsPublic;
-
-  @override
-  State<_EditDesktopProfileDialog> createState() =>
-      _EditDesktopProfileDialogState();
-}
-
-class _EditDesktopProfileDialogState extends State<_EditDesktopProfileDialog> {
-  late final TextEditingController _nameController = TextEditingController(
-    text: widget.initialDisplayName,
-  );
-  late final TextEditingController _usernameController = TextEditingController(
-    text: widget.initialUsername,
-  );
-  late final TextEditingController _bioController = TextEditingController(
-    text: widget.initialBio,
-  );
-  late final TextEditingController _goalController = TextEditingController(
-    text: '${widget.initialGoal}',
-  );
-  late bool _isPublic = widget.initialIsPublic;
-  String? _error;
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _usernameController.dispose();
-    _bioController.dispose();
-    _goalController.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final name = _nameController.text.trim();
-    final handle = _usernameController.text.trim().toLowerCase();
-    final goal = int.tryParse(_goalController.text.trim());
-
-    if (name.isEmpty) {
-      setState(() => _error = 'Display name cannot be empty.');
-      return;
-    }
-    if (handle.isNotEmpty &&
-        !RegExp(r'^[a-z0-9][a-z0-9_-]{2,31}$').hasMatch(handle)) {
-      setState(
-        () => _error =
-            'Username must be 3–32 lowercase letters, numbers, - or _.',
-      );
-      return;
-    }
-    if (goal == null || goal < 1 || goal > 1000) {
-      setState(() => _error = 'Annual goal must be between 1 and 1000.');
-      return;
-    }
-
-    Navigator.of(context).pop(
-      _DesktopProfileResult(
-        displayName: name,
-        username: handle,
-        bio: _bioController.text.trim(),
-        annualGoal: goal,
-        isPublic: _isPublic,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = BookNestPalette.of(context);
-    return AlertDialog(
-      title: const Text('Profile & Public Page'),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                key: const ValueKey('desktop_profile_name_input'),
-                controller: _nameController,
-                decoration: const InputDecoration(labelText: 'Display name'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('desktop_profile_username_input'),
-                controller: _usernameController,
-                decoration: const InputDecoration(
-                  labelText: 'Public handle (@username)',
-                  prefixText: '@',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('desktop_profile_bio_input'),
-                controller: _bioController,
-                maxLines: 2,
-                decoration: const InputDecoration(labelText: 'Reader bio'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('desktop_profile_goal_input'),
-                controller: _goalController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Annual reading goal (books)',
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Public MyAnimeList-style profile',
-                          style: BookNestTypography.sans(
-                            fontSize: 13.5,
-                            color: palette.inkPrimary,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Share catalog and reviews at /u/${_usernameController.text.trim().isEmpty ? 'username' : _usernameController.text.trim().toLowerCase()}',
-                          style: BookNestTypography.sans(
-                            fontSize: 12,
-                            color: palette.inkMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Switch.adaptive(
-                    key: const ValueKey('desktop_profile_public_switch'),
-                    value: _isPublic,
-                    onChanged: (v) => setState(() => _isPublic = v),
-                  ),
-                ],
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _error!,
-                  style: BookNestTypography.sans(
-                    fontSize: 12,
-                    color: palette.crimson,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const ValueKey('desktop_profile_save_btn'),
-          onPressed: _save,
-          child: const Text('Save changes'),
-        ),
-      ],
-    );
-  }
 }

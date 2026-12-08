@@ -40,3 +40,15 @@ class AppAuthException implements Exception {
   @override
   String toString() => 'AppAuthException: $message';
 }
+
+/// Exception thrown when signup succeeded and awaits email verification.
+class EmailConfirmationRequiredException extends AppAuthException {
+  /// Creates an [EmailConfirmationRequiredException] for [email].
+  const EmailConfirmationRequiredException({
+    required this.email,
+    required String message,
+  }) : super(message);
+
+  /// Registered email address awaiting confirmation.
+  final String email;
+}

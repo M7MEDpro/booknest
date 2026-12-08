@@ -456,7 +456,7 @@ void main() {
         );
         expect(find.textContaining('1 books finished'), findsOneWidget);
 
-        // Offline queue insert + Sync Now
+        // Offline queue insert -> verify zero offline UI clutter + silent background sync replay
         bookRepo.simulateOffline = true;
         await bookRepo.insertBook(
           bookRepo.remoteBooksSnapshot.first.copyWith(
@@ -468,14 +468,13 @@ void main() {
           ),
         );
         expect(bookRepo.pendingSyncCount, equals(1));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('sync_status_pill')), findsNothing);
+        expect(find.textContaining('Offline'), findsNothing);
+        expect(find.text('Sync Now'), findsNothing);
 
         bookRepo.simulateOffline = false;
-        await tester.scrollUntilVisible(
-          find.byKey(const ValueKey('profile_sync_now_btn')),
-          200,
-          scrollable: find.byType(Scrollable).last,
-        );
-        await tester.tap(find.byKey(const ValueKey('profile_sync_now_btn')));
+        await bookRepo.syncPendingChanges(authRepo.currentUser!.userId);
         await tester.pumpAndSettle();
         expect(bookRepo.pendingSyncCount, equals(0));
         expect(bookRepo.remoteBooksSnapshot.length, equals(3));
@@ -767,7 +766,7 @@ void main() {
     );
 
     testWidgets(
-      'mobile ProfileView enables Fully Offline Mode revealing Export & Import Backup controls',
+      'Settings screen provides clean Export & Import Backup without offline-mode toggles',
       (tester) async {
         tester.view.physicalSize = const Size(412, 915);
         tester.view.devicePixelRatio = 1.0;
@@ -799,8 +798,29 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey('continue_offline_btn')));
+        expect(
+          find.byKey(const ValueKey('continue_offline_btn')),
+          findsNothing,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('go_to_register_btn')));
         await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('register_name_input')),
+          'Salma',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('register_email_input')),
+          'salma@booknest.app',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('register_password_input')),
+          'password123',
+        );
+        await scrollAndTap(
+          tester,
+          find.byKey(const ValueKey('register_submit_btn')),
+        );
 
         await tester.tap(find.byKey(const ValueKey('nav_profile')));
         await tester.pumpAndSettle();
@@ -812,22 +832,14 @@ void main() {
         );
         expect(find.byKey(const ValueKey('export_backup_btn')), findsOneWidget);
         expect(find.byKey(const ValueKey('import_backup_btn')), findsOneWidget);
-
-        // Toggle offline mode off -> hides backup controls, then back on -> restores them.
-        await scrollAndTap(
-          tester,
+        expect(
           find.byKey(const ValueKey('fully_offline_mode_switch')),
+          findsNothing,
         );
-        await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('export_backup_btn')), findsNothing);
-
-        await scrollAndTap(
-          tester,
-          find.byKey(const ValueKey('fully_offline_mode_switch')),
+        expect(
+          find.byKey(const ValueKey('profile_sync_now_btn')),
+          findsNothing,
         );
-        await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('export_backup_btn')), findsOneWidget);
-        expect(find.byKey(const ValueKey('import_backup_btn')), findsOneWidget);
       },
     );
   });

@@ -20,8 +20,10 @@ class SupabaseAuthRepository implements AuthRepository {
     required this._cacheService,
     required this._storageService,
     bool Function()? isFullyOfflineMode,
+    UserProfile? initialUser,
     Uuid? uuid,
   }) : _isFullyOfflineMode = isFullyOfflineMode ?? (() => false),
+       _currentUser = initialUser,
        _uuid = uuid ?? const Uuid() {
     _authSubscription = _client.auth.onAuthStateChange.listen((state) async {
       if (_isFullyOfflineMode()) {
@@ -100,10 +102,13 @@ class SupabaseAuthRepository implements AuthRepository {
     int annualReadingGoal = 24,
   }) async {
     try {
+      final redirectTo = kIsWeb
+          ? '${Uri.base.origin}/login'
+          : SupabaseConfig.authRedirectUrl;
       final response = await _client.auth.signUp(
         email: email.trim(),
         password: password,
-        emailRedirectTo: kIsWeb ? null : SupabaseConfig.authRedirectUrl,
+        emailRedirectTo: redirectTo,
         data: {
           'display_name': displayName.trim(),
           'annual_reading_goal': annualReadingGoal,
@@ -115,9 +120,16 @@ class SupabaseAuthRepository implements AuthRepository {
           'Unable to create account. Please verify your details.',
         );
       }
-      if (response.session == null) {
+      if (user.identities != null && user.identities!.isEmpty) {
         throw const AppAuthException(
-          'Account created. Please confirm your email address, then sign in.',
+          'An account with this email already exists. Please sign in instead.',
+        );
+      }
+      if (response.session == null) {
+        throw EmailConfirmationRequiredException(
+          email: email.trim(),
+          message:
+              'Account created! Check ${email.trim()} for your confirmation link, then sign in.',
         );
       }
 
@@ -135,6 +147,25 @@ class SupabaseAuthRepository implements AuthRepository {
       _currentUser = profile;
       _authController.add(profile);
       return profile;
+    } on AuthException catch (error) {
+      throw AppAuthException(error.message);
+    }
+  }
+
+  @override
+  Future<void> resendConfirmationEmail(String email) async {
+    final trimmed = email.trim();
+    if (trimmed.isEmpty) {
+      throw const AppAuthException('Please enter a valid email address.');
+    }
+    try {
+      await _client.auth.resend(
+        type: OtpType.signup,
+        email: trimmed,
+        emailRedirectTo: kIsWeb
+            ? '${Uri.base.origin}/login'
+            : SupabaseConfig.authRedirectUrl,
+      );
     } on AuthException catch (error) {
       throw AppAuthException(error.message);
     }
@@ -355,7 +386,17 @@ class SupabaseAuthRepository implements AuthRepository {
       throw const AppAuthException('No active user session.');
     }
     final existing = _currentUser ?? await fetchProfile();
-    final normalizedUsername = username?.trim().toLowerCase();
+    final cleanedUsername = username
+        ?.trim()
+        .replaceFirst(RegExp(r'^@+'), '')
+        .toLowerCase();
+    if (cleanedUsername != null &&
+        cleanedUsername.isNotEmpty &&
+        !RegExp(r'^[a-z0-9][a-z0-9_-]{2,31}$').hasMatch(cleanedUsername)) {
+      throw const AppAuthException(
+        'Username must be 3–32 lowercase letters, numbers, hyphens, or underscores.',
+      );
+    }
     final updated =
         (existing ??
                 UserProfile(
@@ -372,9 +413,9 @@ class SupabaseAuthRepository implements AuthRepository {
               annualReadingGoal: annualReadingGoal,
               avatarUrl: avatarUrl,
               themeMode: themeMode,
-              username: normalizedUsername != null && normalizedUsername.isEmpty
+              username: cleanedUsername != null && cleanedUsername.isEmpty
                   ? null
-                  : normalizedUsername,
+                  : cleanedUsername,
               bio: bio,
               isPublic: isPublic,
             );

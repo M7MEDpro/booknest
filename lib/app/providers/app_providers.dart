@@ -13,6 +13,7 @@ import 'package:booknest/data/services/local_backup_file_service.dart';
 import 'package:booknest/data/services/local_cache_service.dart';
 import 'package:booknest/data/services/realtime_sync_service.dart';
 import 'package:booknest/data/services/storage_service.dart';
+import 'package:booknest/domain/models/user_profile.dart';
 import 'package:booknest/domain/use_cases/compute_reading_analytics_use_case.dart';
 import 'package:booknest/domain/use_cases/filter_and_sort_catalog_use_case.dart';
 import 'package:booknest/domain/use_cases/log_reading_progress_use_case.dart';
@@ -97,6 +98,9 @@ final publicProfileRepositoryProvider = Provider<PublicProfileRepository>((
   );
 });
 
+/// Pre-hydrated startup [UserProfile] provided by `bootstrapLocalSession`.
+final initialSessionUserProvider = Provider<UserProfile?>((ref) => null);
+
 /// Provides the [AuthRepository] implementation.
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   final repo = SupabaseAuthRepository(
@@ -104,6 +108,7 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
     cacheService: ref.watch(localCacheServiceProvider),
     storageService: ref.watch(storageServiceProvider),
     isFullyOfflineMode: () => ref.read(fullyOfflineModeProvider),
+    initialUser: ref.watch(initialSessionUserProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;

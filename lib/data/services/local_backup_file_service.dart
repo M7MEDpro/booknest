@@ -15,14 +15,18 @@ class LocalBackupFileService {
     if (kIsWeb) {
       return null;
     }
-    final docs = await getApplicationDocumentsDirectory();
-    final dir = Directory(
-      '${docs.path}${Platform.pathSeparator}booknest_backups',
-    );
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final dir = Directory(
+        '${docs.path}${Platform.pathSeparator}booknest_backups',
+      );
+      if (!dir.existsSync()) {
+        dir.createSync(recursive: true);
+      }
+      return dir;
+    } catch (_) {
+      return null;
     }
-    return dir;
   }
 
   /// Writes [backup] JSON to a timestamped local file and returns its file path.

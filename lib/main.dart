@@ -1,4 +1,6 @@
 import 'package:booknest/app/booknest_app.dart';
+import 'package:booknest/app/bootstrap_session.dart';
+import 'package:booknest/app/providers/app_providers.dart';
 import 'package:booknest/data/services/supabase_config.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,5 +26,15 @@ Future<void> main() async {
     publishableKey: SupabaseConfig.publishableKey,
   );
 
-  runApp(const ProviderScope(child: BookNestApp()));
+  final bootstrap = await bootstrapLocalSession();
+
+  runApp(
+    ProviderScope(
+      overrides: [
+        localCacheServiceProvider.overrideWithValue(bootstrap.cache),
+        initialSessionUserProvider.overrideWithValue(bootstrap.initialUser),
+      ],
+      child: const BookNestApp(),
+    ),
+  );
 }

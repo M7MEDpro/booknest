@@ -3,6 +3,7 @@ import 'package:booknest/domain/models/book.dart';
 import 'package:booknest/domain/models/shelf_status.dart';
 import 'package:booknest/ui/core/theme/booknest_colors.dart';
 import 'package:booknest/ui/core/theme/booknest_typography.dart';
+import 'package:booknest/ui/core/widgets/booknest_skeleton.dart';
 import 'package:booknest/ui/core/widgets/confetti_celebration_overlay.dart';
 import 'package:booknest/ui/features/book_details/views/log_progress_sheet.dart';
 import 'package:booknest/ui/features/dashboard/widgets/currently_reading_section.dart';
@@ -203,10 +204,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                         ),
                         const SizedBox(height: 20),
                         if (state.isLoading && analytics == null)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 48),
-                            child: Center(child: CircularProgressIndicator()),
-                          )
+                          DashboardSkeleton(isDesktop: isDesktop)
                         else ...[
                           if (analytics != null)
                             DashboardKpiGrid(

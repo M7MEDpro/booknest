@@ -207,7 +207,7 @@ void main() {
     expect(find.text('Monthly Reading Velocity'), findsOneWidget);
     expect(find.text('Reading Sessions Calendar'), findsOneWidget);
 
-    // UC8: Profile Theme & Offline Sync Replay
+    // UC8: Profile Theme & Silent Automatic Background Sync
     await tester.tap(find.byKey(const ValueKey('nav_profile')));
     await tester.pumpAndSettle();
     await _scrollAndTap(tester, find.text('Dark'));
@@ -223,11 +223,13 @@ void main() {
       ),
     );
     expect(bookRepo.pendingSyncCount, equals(1));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('sync_status_pill')), findsNothing);
+    expect(find.byKey(const ValueKey('profile_sync_now_btn')), findsNothing);
+
     bookRepo.simulateOffline = false;
-    await _scrollAndTap(
-      tester,
-      find.byKey(const ValueKey('profile_sync_now_btn')),
-    );
+    await bookRepo.syncPendingChanges(authRepo.currentUser!.userId);
+    await tester.pumpAndSettle();
     expect(bookRepo.pendingSyncCount, equals(0));
     expect(bookRepo.remoteBooksSnapshot.length, equals(2));
   });

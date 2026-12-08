@@ -27,6 +27,9 @@ abstract interface class AuthRepository {
     required String password,
   });
 
+  /// Resends the signup confirmation email to [email].
+  Future<void> resendConfirmationEmail(String email) async {}
+
   /// Signs out the current reader and clears local session state.
   Future<void> signOut();
 

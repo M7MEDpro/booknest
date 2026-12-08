@@ -3,6 +3,7 @@ import 'package:booknest/domain/models/reading_analytics.dart';
 import 'package:booknest/domain/models/user_profile.dart';
 import 'package:booknest/ui/core/theme/booknest_colors.dart';
 import 'package:booknest/ui/core/theme/booknest_typography.dart';
+import 'package:booknest/ui/core/widgets/booknest_skeleton.dart';
 import 'package:booknest/ui/core/widgets/circular_reading_gauge.dart';
 import 'package:booknest/ui/core/widgets/genre_donut_chart.dart';
 import 'package:booknest/ui/core/widgets/monthly_velocity_chart.dart';
@@ -111,10 +112,7 @@ class _AnalyticsViewState extends ConsumerState<AnalyticsView> {
                       ),
                       const SizedBox(height: 18),
                       if (state.isLoading && analytics == null)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 48),
-                          child: Center(child: CircularProgressIndicator()),
-                        )
+                        const AnalyticsSkeleton()
                       else if (analytics != null) ...[
                         Container(
                           padding: const EdgeInsets.all(20),

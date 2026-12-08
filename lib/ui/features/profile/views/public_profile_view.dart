@@ -9,6 +9,7 @@ import 'package:booknest/ui/core/theme/booknest_colors.dart';
 import 'package:booknest/ui/core/theme/booknest_typography.dart';
 import 'package:booknest/ui/core/widgets/book_cover_widget.dart';
 import 'package:booknest/ui/core/widgets/booknest_logo_mark.dart';
+import 'package:booknest/ui/core/widgets/booknest_skeleton.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -134,7 +135,7 @@ class _PublicProfileViewState extends ConsumerState<PublicProfileView> {
               future: _future,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
+                  return const PublicProfileSkeleton();
                 }
                 if (snapshot.hasError) {
                   return Center(

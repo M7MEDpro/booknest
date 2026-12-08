@@ -5,6 +5,7 @@ import 'package:booknest/domain/use_cases/filter_and_sort_catalog_use_case.dart'
 import 'package:booknest/ui/core/theme/booknest_colors.dart';
 import 'package:booknest/ui/core/theme/booknest_typography.dart';
 import 'package:booknest/ui/core/widgets/book_cover_widget.dart';
+import 'package:booknest/ui/core/widgets/booknest_skeleton.dart';
 import 'package:booknest/ui/core/widgets/editorial_empty_state.dart';
 import 'package:booknest/ui/core/widgets/star_rating_bar.dart';
 import 'package:booknest/ui/features/library/views/shelf_manager_sheet.dart';
@@ -413,7 +414,7 @@ class _LibraryViewState extends ConsumerState<LibraryView> {
                       color: palette.terracotta,
                       onRefresh: notifier.loadLibrary,
                       child: state.isLoading && state.allBooks.isEmpty
-                          ? const Center(child: CircularProgressIndicator())
+                          ? const LibrarySkeleton()
                           : books.isEmpty
                           ? ListView(
                               padding: EdgeInsets.fromLTRB(

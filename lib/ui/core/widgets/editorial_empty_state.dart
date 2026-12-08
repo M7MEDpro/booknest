@@ -108,58 +108,7 @@ class SyncStatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasPending = pendingCount > 0;
-    if (!isOffline && !hasPending) {
-      return const SizedBox.shrink();
-    }
-
-    final palette = BookNestPalette.of(context);
-    final label = hasPending
-        ? 'Offline · $pendingCount pending'
-        : 'Offline mode';
-
-    return Semantics(
-      button: onTap != null,
-      label: onTap != null ? '$label. Tap to sync.' : label,
-      child: InkWell(
-        key: const ValueKey('sync_status_pill'),
-        borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Center(
-            widthFactor: 1,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: palette.surface,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: palette.border),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    hasPending ? LucideIcons.refreshCw : LucideIcons.cloudOff,
-                    size: 13,
-                    color: palette.gold,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: BookNestTypography.sans(
-                      fontSize: 12,
-                      color: palette.inkSecondary,
-                      fontWeight: FontWeight.w500,
-                      tabularFigures: true,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    // Silent background sync: never clutter editorial headers with offline/sync pills.
+    return const SizedBox.shrink();
   }
 }
