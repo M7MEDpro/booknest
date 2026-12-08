@@ -568,8 +568,10 @@ void main() {
           find.byKey(const ValueKey('register_password_input')),
           'password123',
         );
-        await tester.tap(find.byKey(const ValueKey('register_submit_btn')));
-        await tester.pumpAndSettle();
+        await scrollAndTap(
+          tester,
+          find.byKey(const ValueKey('register_submit_btn')),
+        );
 
         for (final title in ['Deep Work', 'Atomic Habits']) {
           await tester.tap(find.byKey(const ValueKey('quick_add_book_fab')));
@@ -672,8 +674,10 @@ void main() {
           find.byKey(const ValueKey('register_password_input')),
           'password123',
         );
-        await tester.tap(find.byKey(const ValueKey('register_submit_btn')));
-        await tester.pumpAndSettle();
+        await scrollAndTap(
+          tester,
+          find.byKey(const ValueKey('register_submit_btn')),
+        );
 
         expect(
           find.byKey(const ValueKey('dashboard_desktop_sidebar')),

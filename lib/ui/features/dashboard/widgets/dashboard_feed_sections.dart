@@ -29,10 +29,10 @@ class ShelfOverviewSection extends StatelessWidget {
   final int totalBooks;
 
   /// Opens Library filtered by a [ShelfStatus] (or `null` for all books).
-  final ValueChanged<ShelfStatus?> onSelectStatus;
+  final ValueChanged<ShelfStatus?>? onSelectStatus;
 
   /// Opens Library filtered by a custom `shelfId`.
-  final ValueChanged<String> onSelectCustomShelf;
+  final ValueChanged<String>? onSelectCustomShelf;
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +56,9 @@ class ShelfOverviewSection extends StatelessWidget {
                 label: 'All books',
                 count: totalBooks,
                 dotColor: palette.teal,
-                onTap: () => onSelectStatus(null),
+                onTap: onSelectStatus == null
+                    ? null
+                    : () => onSelectStatus!(null),
               ),
               const SizedBox(width: 8),
               for (final shelf in shelves) ...[
@@ -64,13 +66,15 @@ class ShelfOverviewSection extends StatelessWidget {
                   label: shelf.shelfName,
                   count: shelf.bookCount,
                   dotColor: shelf.isDefault ? palette.terracotta : palette.sage,
-                  onTap: () {
-                    if (shelf.isDefault && shelf.systemStatus != null) {
-                      onSelectStatus(shelf.systemStatus);
-                    } else {
-                      onSelectCustomShelf(shelf.shelfId);
-                    }
-                  },
+                  onTap: (onSelectStatus == null && onSelectCustomShelf == null)
+                      ? null
+                      : () {
+                          if (shelf.isDefault && shelf.systemStatus != null) {
+                            onSelectStatus?.call(shelf.systemStatus);
+                          } else {
+                            onSelectCustomShelf?.call(shelf.shelfId);
+                          }
+                        },
                 ),
                 const SizedBox(width: 8),
               ],
@@ -93,57 +97,61 @@ class _ShelfOverviewChip extends StatelessWidget {
   final String label;
   final int count;
   final Color dotColor;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = BookNestPalette.of(context);
+    final chip = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: palette.border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: dotColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: BookNestTypography.sans(
+                fontSize: 13,
+                color: palette.inkPrimary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$count',
+              style: BookNestTypography.sans(
+                fontSize: 12,
+                color: palette.inkMuted,
+                fontWeight: FontWeight.w500,
+                tabularFigures: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (onTap == null) {
+      return chip;
+    }
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: palette.border),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: BookNestTypography.sans(
-                  fontSize: 13,
-                  color: palette.inkPrimary,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '$count',
-                style: BookNestTypography.sans(
-                  fontSize: 12,
-                  color: palette.inkMuted,
-                  fontWeight: FontWeight.w500,
-                  tabularFigures: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      child: chip,
     );
   }
 }

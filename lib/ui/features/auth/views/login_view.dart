@@ -1,6 +1,7 @@
 import 'package:booknest/app/providers/app_providers.dart';
 import 'package:booknest/ui/core/theme/booknest_colors.dart';
 import 'package:booknest/ui/core/theme/booknest_typography.dart';
+import 'package:booknest/ui/core/widgets/booknest_logo_mark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -75,19 +76,7 @@ class _LoginViewState extends ConsumerState<LoginView> {
                   children: [
                     Row(
                       children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: palette.teal,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            LucideIcons.bookOpen,
-                            color: Colors.white,
-                            size: 22,
-                          ),
-                        ),
+                        const BookNestLogoMark(size: 48, borderRadius: 12),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(

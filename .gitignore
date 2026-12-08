@@ -61,3 +61,4 @@ app.*.map.json
 *.hive.lock
 hs_err_pid*.log
 replay_pid*.log
+/output/

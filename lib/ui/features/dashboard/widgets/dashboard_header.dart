@@ -38,8 +38,8 @@ class DashboardHeader extends StatelessWidget {
   /// Callback invoked when the reader taps the sync status badge.
   final VoidCallback onSyncTap;
 
-  /// Callback invoked when the reader taps their avatar.
-  final VoidCallback onProfileTap;
+  /// Callback invoked when the reader taps their avatar, or `null` when static.
+  final VoidCallback? onProfileTap;
 
   /// Optional trailing actions shown on desktop/dashboard-only shells.
   final List<Widget> extraActions;
@@ -54,32 +54,52 @@ class DashboardHeader extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Semantics(
-            label: 'Open profile',
-            button: true,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(24),
-              onTap: onProfileTap,
-              child: CircleAvatar(
-                radius: 22,
-                backgroundColor: palette.surfaceTinted,
-                backgroundImage: avatarUrl.isNotEmpty
-                    ? CachedNetworkImageProvider(avatarUrl)
-                    : null,
-                child: avatarUrl.isEmpty
-                    ? Text(
-                        displayName.trim().isNotEmpty
-                            ? displayName.trim()[0].toUpperCase()
-                            : 'R',
-                        style: BookNestTypography.serif(
-                          fontSize: 18,
-                          color: palette.inkPrimary,
-                        ),
-                      )
-                    : null,
+          if (onProfileTap != null)
+            Semantics(
+              label: 'Open profile',
+              button: true,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(24),
+                onTap: onProfileTap,
+                child: CircleAvatar(
+                  radius: 22,
+                  backgroundColor: palette.surfaceTinted,
+                  backgroundImage: avatarUrl.isNotEmpty
+                      ? CachedNetworkImageProvider(avatarUrl)
+                      : null,
+                  child: avatarUrl.isEmpty
+                      ? Text(
+                          displayName.trim().isNotEmpty
+                              ? displayName.trim()[0].toUpperCase()
+                              : 'R',
+                          style: BookNestTypography.serif(
+                            fontSize: 18,
+                            color: palette.inkPrimary,
+                          ),
+                        )
+                      : null,
+                ),
               ),
+            )
+          else
+            CircleAvatar(
+              radius: 22,
+              backgroundColor: palette.surfaceTinted,
+              backgroundImage: avatarUrl.isNotEmpty
+                  ? CachedNetworkImageProvider(avatarUrl)
+                  : null,
+              child: avatarUrl.isEmpty
+                  ? Text(
+                      displayName.trim().isNotEmpty
+                          ? displayName.trim()[0].toUpperCase()
+                          : 'R',
+                      style: BookNestTypography.serif(
+                        fontSize: 18,
+                        color: palette.inkPrimary,
+                      ),
+                    )
+                  : null,
             ),
-          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

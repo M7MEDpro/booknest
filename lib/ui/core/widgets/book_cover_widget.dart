@@ -175,10 +175,25 @@ class _LinenCoverFallback extends StatelessWidget {
   final Color clothColor;
   final double width;
 
+  String _monogramForTitle(String rawTitle) {
+    final words = rawTitle
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.isEmpty) {
+      return 'B';
+    }
+    if (words.length == 1) {
+      return words.first[0].toUpperCase();
+    }
+    return '${words[0][0]}${words[1][0]}'.toUpperCase();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final micro = width < 32;
-    final compact = width < 70;
+    final micro = width < 48;
+    final compact = width < 96;
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -190,13 +205,14 @@ class _LinenCoverFallback extends StatelessWidget {
           ],
         ),
       ),
-      padding: EdgeInsets.all(micro ? 3 : (compact ? 6 : 10)),
+      padding: EdgeInsets.all(micro ? 4 : (compact ? 8 : 10)),
       child: micro
           ? Center(
               child: Text(
-                title.trim().isNotEmpty ? title.trim()[0].toUpperCase() : 'B',
+                _monogramForTitle(title),
+                maxLines: 1,
                 style: BookNestTypography.serif(
-                  fontSize: 10,
+                  fontSize: 12,
                   color: const Color(0xFFF6EFE4),
                   fontWeight: FontWeight.w600,
                 ),
@@ -213,16 +229,16 @@ class _LinenCoverFallback extends StatelessWidget {
                 const Spacer(),
                 Text(
                   title,
-                  maxLines: compact ? 2 : 3,
+                  maxLines: compact ? 3 : 3,
                   overflow: TextOverflow.ellipsis,
                   style: BookNestTypography.serif(
-                    fontSize: compact ? 10 : 13,
+                    fontSize: compact ? 11.5 : 13,
                     color: const Color(0xFFF6EFE4),
                     fontWeight: FontWeight.w600,
                     height: 1.15,
                   ),
                 ),
-                if (!compact && author.isNotEmpty) ...[
+                if (width >= 68 && author.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
                     author,

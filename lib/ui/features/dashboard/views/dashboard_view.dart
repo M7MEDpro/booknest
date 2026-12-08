@@ -138,8 +138,12 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
               final shelfSection = ShelfOverviewSection(
                 shelves: state.shelves,
                 totalBooks: state.allBooks.length,
-                onSelectStatus: widget.onOpenLibraryWithStatus,
-                onSelectCustomShelf: widget.onOpenLibraryWithCustomShelf,
+                onSelectStatus: widget.dashboardOnly
+                    ? null
+                    : widget.onOpenLibraryWithStatus,
+                onSelectCustomShelf: widget.dashboardOnly
+                    ? null
+                    : widget.onOpenLibraryWithCustomShelf,
               );
 
               final upNextSection = UpNextSection(
@@ -181,7 +185,9 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                           pendingSyncCount: state.pendingSyncCount,
                           isSyncing: state.isSyncing,
                           onSyncTap: notifier.syncNow,
-                          onProfileTap: widget.onOpenProfile,
+                          onProfileTap: widget.dashboardOnly
+                              ? null
+                              : widget.onOpenProfile,
                         ),
                         const SizedBox(height: 20),
                         if (state.isLoading && analytics == null)

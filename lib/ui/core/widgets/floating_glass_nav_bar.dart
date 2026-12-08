@@ -1,6 +1,7 @@
 import 'package:booknest/ui/core/theme/booknest_colors.dart';
 import 'package:booknest/ui/core/theme/booknest_motion.dart';
 import 'package:booknest/ui/core/theme/booknest_typography.dart';
+import 'package:booknest/ui/core/widgets/booknest_logo_mark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -94,19 +95,7 @@ class AdaptiveBookNestShell extends StatelessWidget {
                     padding: EdgeInsets.only(top: 16.h, bottom: 20.h),
                     child: Column(
                       children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: palette.teal,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(
-                            LucideIcons.bookOpen,
-                            color: Colors.white,
-                            size: 18,
-                          ),
-                        ),
+                        const BookNestLogoMark(size: 40, borderRadius: 10),
                         const SizedBox(height: 16),
                         FloatingActionButton.small(
                           key: const ValueKey('quick_add_book_fab'),

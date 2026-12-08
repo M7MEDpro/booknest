@@ -1,6 +1,7 @@
 import 'package:booknest/app/providers/app_providers.dart';
 import 'package:booknest/ui/core/theme/booknest_colors.dart';
 import 'package:booknest/ui/core/theme/booknest_typography.dart';
+import 'package:booknest/ui/core/widgets/booknest_logo_mark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -68,6 +69,20 @@ class _RegisterViewState extends ConsumerState<RegisterView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Row(
+                      children: [
+                        const BookNestLogoMark(size: 36, borderRadius: 9),
+                        const SizedBox(width: 10),
+                        Text(
+                          'BookNest',
+                          style: BookNestTypography.serif(
+                            fontSize: 18,
+                            color: palette.inkPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
                     Text(
                       'Start your library',
                       style: BookNestTypography.serif(

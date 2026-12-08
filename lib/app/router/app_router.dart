@@ -2,6 +2,7 @@ import 'package:booknest/app/providers/app_providers.dart';
 import 'package:booknest/domain/models/shelf_status.dart';
 import 'package:booknest/ui/core/theme/booknest_colors.dart';
 import 'package:booknest/ui/core/theme/booknest_typography.dart';
+import 'package:booknest/ui/core/widgets/booknest_logo_mark.dart';
 import 'package:booknest/ui/core/widgets/floating_glass_nav_bar.dart';
 import 'package:booknest/ui/features/analytics/views/analytics_view.dart';
 import 'package:booknest/ui/features/auth/view_models/auth_view_model.dart';
@@ -238,18 +239,9 @@ class _DashboardOnlyWebShell extends ConsumerWidget {
                               children: [
                                 Row(
                                   children: [
-                                    Container(
-                                      width: 34,
-                                      height: 34,
-                                      decoration: BoxDecoration(
-                                        color: palette.teal,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: const Icon(
-                                        LucideIcons.bookOpen,
-                                        color: Colors.white,
-                                        size: 18,
-                                      ),
+                                    const BookNestLogoMark(
+                                      size: 38,
+                                      borderRadius: 10,
                                     ),
                                     const SizedBox(width: 12),
                                     Expanded(
@@ -435,19 +427,7 @@ class _DashboardOnlyWebShell extends ConsumerWidget {
                 ),
                 child: Row(
                   children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: palette.teal,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(
-                        LucideIcons.bookOpen,
-                        color: Colors.white,
-                        size: 16,
-                      ),
-                    ),
+                    const BookNestLogoMark(size: 34, borderRadius: 8),
                     const SizedBox(width: 10),
                     Flexible(
                       child: Text(
