@@ -1,6 +1,7 @@
 import 'package:booknest/data/repositories/shelf_repository.dart';
 import 'package:booknest/data/services/local_cache_service.dart';
 import 'package:booknest/domain/models/shelf.dart';
+import 'package:booknest/domain/models/shelf_status.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
@@ -10,15 +11,64 @@ class SupabaseShelfRepository implements ShelfRepository {
   SupabaseShelfRepository({
     required this._client,
     required this._cacheService,
+    bool Function()? isFullyOfflineMode,
     Uuid? uuid,
-  }) : _uuid = uuid ?? const Uuid();
+  }) : _isFullyOfflineMode = isFullyOfflineMode ?? (() => false),
+       _uuid = uuid ?? const Uuid();
 
   final SupabaseClient _client;
   final LocalCacheService _cacheService;
+  final bool Function() _isFullyOfflineMode;
   final Uuid _uuid;
+
+  Future<String?> _effectiveUserId() async {
+    return _client.auth.currentUser?.id ??
+        await _cacheService.getActiveUserId();
+  }
+
+  Future<List<Shelf>> _localShelvesWithDefaults(String userId) async {
+    var cachedShelves = await _cacheService.getShelves(userId);
+    if (cachedShelves.isEmpty) {
+      cachedShelves = [
+        Shelf(
+          shelfId: '$userId-reading',
+          userId: userId,
+          shelfName: ShelfStatus.currentlyReading.displayLabel,
+          isDefault: true,
+          systemStatus: ShelfStatus.currentlyReading,
+          sortOrder: 1,
+          bookCount: 0,
+        ),
+        Shelf(
+          shelfId: '$userId-want',
+          userId: userId,
+          shelfName: ShelfStatus.wantToRead.displayLabel,
+          isDefault: true,
+          systemStatus: ShelfStatus.wantToRead,
+          sortOrder: 2,
+          bookCount: 0,
+        ),
+        Shelf(
+          shelfId: '$userId-completed',
+          userId: userId,
+          shelfName: ShelfStatus.completed.displayLabel,
+          isDefault: true,
+          systemStatus: ShelfStatus.completed,
+          sortOrder: 3,
+          bookCount: 0,
+        ),
+      ];
+      await _cacheService.replaceShelves(userId, cachedShelves);
+    }
+    final cachedBooks = await _cacheService.getBooks(userId);
+    return Shelf.recalculateCounts(cachedShelves, cachedBooks);
+  }
 
   @override
   Future<List<Shelf>> fetchUserShelves(String userId) async {
+    if (_isFullyOfflineMode()) {
+      return _localShelvesWithDefaults(userId);
+    }
     try {
       final shelfRows = await _client
           .from('shelves')
@@ -86,6 +136,9 @@ class SupabaseShelfRepository implements ShelfRepository {
       bookCount: 0,
     );
     await _cacheService.upsertShelf(shelf);
+    if (_isFullyOfflineMode()) {
+      return shelf;
+    }
 
     try {
       final row = await _client
@@ -117,7 +170,7 @@ class SupabaseShelfRepository implements ShelfRepository {
     required String newName,
   }) async {
     final trimmed = newName.trim();
-    final uid = _client.auth.currentUser?.id;
+    final uid = await _effectiveUserId();
     Shelf? cachedMatch;
     if (uid != null) {
       final cached = await _cacheService.getShelves(uid);
@@ -128,6 +181,16 @@ class SupabaseShelfRepository implements ShelfRepository {
           break;
         }
       }
+    }
+    if (_isFullyOfflineMode()) {
+      return cachedMatch ??
+          Shelf(
+            shelfId: shelfId,
+            userId: uid ?? '',
+            shelfName: trimmed,
+            isDefault: false,
+            bookCount: 0,
+          );
     }
 
     try {
@@ -170,8 +233,11 @@ class SupabaseShelfRepository implements ShelfRepository {
 
   @override
   Future<void> deleteShelf(String shelfId) async {
-    final uid = _client.auth.currentUser?.id;
+    final uid = await _effectiveUserId();
     await _cacheService.deleteShelf(shelfId);
+    if (_isFullyOfflineMode()) {
+      return;
+    }
     try {
       await _client
           .from('shelves')
@@ -205,6 +271,9 @@ class SupabaseShelfRepository implements ShelfRepository {
       'book_id': bookId,
       'shelf_id': shelfId,
     };
+    if (_isFullyOfflineMode()) {
+      return;
+    }
     try {
       await _client.from('book_shelves').upsert(payload);
     } catch (_) {
@@ -226,7 +295,10 @@ class SupabaseShelfRepository implements ShelfRepository {
     required String bookId,
     required String shelfId,
   }) async {
-    final uid = _client.auth.currentUser?.id;
+    final uid = await _effectiveUserId();
+    if (_isFullyOfflineMode()) {
+      return;
+    }
     try {
       await _client
           .from('book_shelves')

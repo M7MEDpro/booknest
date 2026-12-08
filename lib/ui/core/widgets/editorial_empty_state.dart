@@ -85,7 +85,9 @@ class EditorialEmptyState extends StatelessWidget {
   }
 }
 
-/// Compact pill badge communicating live cloud/offline synchronization state.
+/// Compact pill badge communicating offline or pending local sync alerts.
+///
+/// Renders nothing when online and fully synchronized so editorial headers remain calm.
 class SyncStatusPill extends StatelessWidget {
   /// Creates a [SyncStatusPill].
   const SyncStatusPill({
@@ -106,12 +108,15 @@ class SyncStatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = BookNestPalette.of(context);
     final hasPending = pendingCount > 0;
-    final badgeColor = isOffline || hasPending ? palette.gold : palette.sage;
+    if (!isOffline && !hasPending) {
+      return const SizedBox.shrink();
+    }
+
+    final palette = BookNestPalette.of(context);
     final label = hasPending
         ? 'Offline · $pendingCount pending'
-        : (isOffline ? 'Offline mode' : 'Cloud synced');
+        : 'Offline mode';
 
     return Semantics(
       button: onTap != null,
@@ -134,15 +139,12 @@ class SyncStatusPill extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: badgeColor,
-                      shape: BoxShape.circle,
-                    ),
+                  Icon(
+                    hasPending ? LucideIcons.refreshCw : LucideIcons.cloudOff,
+                    size: 13,
+                    color: palette.gold,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Text(
                     label,
                     style: BookNestTypography.sans(

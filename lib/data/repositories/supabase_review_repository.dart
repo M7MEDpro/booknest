@@ -10,15 +10,36 @@ class SupabaseReviewRepository implements ReviewRepository {
   SupabaseReviewRepository({
     required this._client,
     required this._cacheService,
+    bool Function()? isFullyOfflineMode,
     Uuid? uuid,
-  }) : _uuid = uuid ?? const Uuid();
+  }) : _isFullyOfflineMode = isFullyOfflineMode ?? (() => false),
+       _uuid = uuid ?? const Uuid();
 
   final SupabaseClient _client;
   final LocalCacheService _cacheService;
+  final bool Function() _isFullyOfflineMode;
   final Uuid _uuid;
+
+  Future<String?> _effectiveUserId() async {
+    return _client.auth.currentUser?.id ??
+        await _cacheService.getActiveUserId();
+  }
 
   @override
   Future<Review?> fetchReviewForBook(String bookId) async {
+    if (_isFullyOfflineMode()) {
+      final uid = await _effectiveUserId();
+      if (uid == null) {
+        return null;
+      }
+      final cached = await _cacheService.getReviews(uid);
+      for (final review in cached) {
+        if (review.bookId == bookId) {
+          return review;
+        }
+      }
+      return null;
+    }
     try {
       final row = await _client
           .from('reviews')
@@ -32,7 +53,7 @@ class SupabaseReviewRepository implements ReviewRepository {
       await _cacheService.upsertReview(review);
       return review;
     } catch (_) {
-      final uid = _client.auth.currentUser?.id;
+      final uid = await _effectiveUserId();
       if (uid == null) {
         return null;
       }
@@ -48,6 +69,9 @@ class SupabaseReviewRepository implements ReviewRepository {
 
   @override
   Future<List<Review>> fetchAllUserReviews(String userId) async {
+    if (_isFullyOfflineMode()) {
+      return _cacheService.getReviews(userId);
+    }
     try {
       final rows = await _client
           .from('reviews')
@@ -68,6 +92,21 @@ class SupabaseReviewRepository implements ReviewRepository {
         ? review.copyWith(reviewId: _uuid.v4())
         : review;
     await _cacheService.upsertReview(normalized);
+    if (_isFullyOfflineMode()) {
+      final uid = await _effectiveUserId();
+      if (uid != null) {
+        final books = await _cacheService.getBooks(uid);
+        for (final book in books) {
+          if (book.bookId == normalized.bookId) {
+            await _cacheService.upsertBook(
+              book.copyWith(rating: normalized.starRating.toDouble()),
+            );
+            break;
+          }
+        }
+      }
+      return normalized;
+    }
 
     try {
       final row = await _client
@@ -102,8 +141,20 @@ class SupabaseReviewRepository implements ReviewRepository {
 
   @override
   Future<void> deleteReview(String bookId) async {
-    final uid = _client.auth.currentUser?.id;
+    final uid = await _effectiveUserId();
     await _cacheService.deleteReviewByBook(bookId);
+    if (_isFullyOfflineMode()) {
+      if (uid != null) {
+        final books = await _cacheService.getBooks(uid);
+        for (final book in books) {
+          if (book.bookId == bookId) {
+            await _cacheService.upsertBook(book.copyWith(rating: 0.0));
+            break;
+          }
+        }
+      }
+      return;
+    }
     try {
       await _client.from('reviews').delete().eq('book_id', bookId);
       if (uid != null) {

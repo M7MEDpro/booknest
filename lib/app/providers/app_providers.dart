@@ -1,12 +1,15 @@
 import 'package:booknest/data/repositories/auth_repository.dart';
 import 'package:booknest/data/repositories/book_repository.dart';
+import 'package:booknest/data/repositories/public_profile_repository.dart';
 import 'package:booknest/data/repositories/review_repository.dart';
 import 'package:booknest/data/repositories/shelf_repository.dart';
 import 'package:booknest/data/repositories/supabase_auth_repository.dart';
 import 'package:booknest/data/repositories/supabase_book_repository.dart';
+import 'package:booknest/data/repositories/supabase_public_profile_repository.dart';
 import 'package:booknest/data/repositories/supabase_review_repository.dart';
 import 'package:booknest/data/repositories/supabase_shelf_repository.dart';
 import 'package:booknest/data/services/external_metadata_service.dart';
+import 'package:booknest/data/services/local_backup_file_service.dart';
 import 'package:booknest/data/services/local_cache_service.dart';
 import 'package:booknest/data/services/realtime_sync_service.dart';
 import 'package:booknest/data/services/storage_service.dart';
@@ -53,12 +56,54 @@ final realtimeSyncServiceProvider = Provider<RealtimeSyncService?>((ref) {
   return service;
 });
 
+/// Persisted controller for toggling 100% local Hive-only offline mode.
+class FullyOfflineModeNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  /// Loads the persisted offline-mode preference from [LocalCacheService].
+  Future<void> load() async {
+    final enabled = await ref
+        .read(localCacheServiceProvider)
+        .getFullyOfflineMode();
+    state = enabled;
+  }
+
+  /// Persists whether local-only offline mode is [enabled].
+  Future<void> setEnabled(bool enabled) async {
+    await ref.read(localCacheServiceProvider).setFullyOfflineMode(enabled);
+    state = enabled;
+  }
+}
+
+/// Provides the mobile/desktop local-only offline mode state.
+final fullyOfflineModeProvider =
+    NotifierProvider<FullyOfflineModeNotifier, bool>(
+      FullyOfflineModeNotifier.new,
+    );
+
+/// Provides the [LocalBackupFileService] for reading and writing JSON backups.
+final localBackupFileServiceProvider = Provider<LocalBackupFileService>((ref) {
+  return const LocalBackupFileService();
+});
+
+/// Provides the [PublicProfileRepository] for MyAnimeList-style public views.
+final publicProfileRepositoryProvider = Provider<PublicProfileRepository>((
+  ref,
+) {
+  return SupabasePublicProfileRepository(
+    client: ref.watch(supabaseClientProvider),
+    analyticsUseCase: ref.watch(computeReadingAnalyticsUseCaseProvider),
+  );
+});
+
 /// Provides the [AuthRepository] implementation.
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   final repo = SupabaseAuthRepository(
     client: ref.watch(supabaseClientProvider),
     cacheService: ref.watch(localCacheServiceProvider),
     storageService: ref.watch(storageServiceProvider),
+    isFullyOfflineMode: () => ref.read(fullyOfflineModeProvider),
   );
   ref.onDispose(repo.dispose);
   return repo;
@@ -72,6 +117,7 @@ final bookRepositoryProvider = Provider<BookRepository>((ref) {
     metadataService: ref.watch(externalMetadataServiceProvider),
     storageService: ref.watch(storageServiceProvider),
     realtimeSyncService: ref.watch(realtimeSyncServiceProvider),
+    isFullyOfflineMode: () => ref.read(fullyOfflineModeProvider),
   );
 });
 
@@ -80,6 +126,7 @@ final shelfRepositoryProvider = Provider<ShelfRepository>((ref) {
   return SupabaseShelfRepository(
     client: ref.watch(supabaseClientProvider),
     cacheService: ref.watch(localCacheServiceProvider),
+    isFullyOfflineMode: () => ref.read(fullyOfflineModeProvider),
   );
 });
 
@@ -88,6 +135,7 @@ final reviewRepositoryProvider = Provider<ReviewRepository>((ref) {
   return SupabaseReviewRepository(
     client: ref.watch(supabaseClientProvider),
     cacheService: ref.watch(localCacheServiceProvider),
+    isFullyOfflineMode: () => ref.read(fullyOfflineModeProvider),
   );
 });
 

@@ -445,10 +445,11 @@ void main() {
           find.byKey(const ValueKey('profile_name_input')),
           'Mohamed B.',
         );
-        await tester.tap(find.text('Dark'));
-        await tester.pump();
-        await tester.tap(find.byKey(const ValueKey('save_profile_btn')));
-        await tester.pumpAndSettle();
+        await scrollAndTap(tester, find.text('Dark'));
+        await scrollAndTap(
+          tester,
+          find.byKey(const ValueKey('save_profile_btn')),
+        );
         expect(
           find.text('Profile & reading goal updated.'),
           findsOneWidget,
@@ -638,6 +639,11 @@ void main() {
         final bookRepo = FakeBookRepository(cacheService: cache);
         final shelfRepo = FakeShelfRepository();
         final reviewRepo = FakeReviewRepository(bookRepository: bookRepo);
+        final publicProfileRepo = FakePublicProfileRepository(
+          authRepository: authRepo,
+          bookRepository: bookRepo,
+          reviewRepository: reviewRepo,
+        );
 
         addTearDown(() async {
           await authRepo.dispose();
@@ -654,6 +660,9 @@ void main() {
               bookRepositoryProvider.overrideWithValue(bookRepo),
               shelfRepositoryProvider.overrideWithValue(shelfRepo),
               reviewRepositoryProvider.overrideWithValue(reviewRepo),
+              publicProfileRepositoryProvider.overrideWithValue(
+                publicProfileRepo,
+              ),
             ],
             child: const BookNestApp(autoInitializeSession: false),
           ),
@@ -683,6 +692,7 @@ void main() {
           find.byKey(const ValueKey('dashboard_desktop_sidebar')),
           findsOneWidget,
         );
+        expect(find.text('Cloud synced'), findsNothing);
         expect(find.text('Library snapshot'), findsOneWidget);
         expect(find.textContaining('Tariq'), findsWidgets);
         expect(find.byKey(const ValueKey('kpi_annual_goal')), findsOneWidget);
@@ -694,6 +704,17 @@ void main() {
           findsNothing,
         );
         await expectLater(tester, meetsGuideline(textContrastGuideline));
+
+        // Edit Annual Goal directly from KPI tile
+        await tester.tap(find.byKey(const ValueKey('kpi_annual_goal')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('edit_goal_input')),
+          '36',
+        );
+        await tester.tap(find.byKey(const ValueKey('save_goal_dialog_btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('0 / 36'), findsWidgets);
 
         await tester.tap(
           find.byKey(const ValueKey('dashboard_theme_toggle_btn')),
@@ -721,6 +742,15 @@ void main() {
         );
         expect(find.text('The Pragmatic Programmer'), findsWidgets);
 
+        // Open MyAnimeList-style public profile & verify it loads cleanly
+        await tester.tap(find.byKey(const ValueKey('open_public_profile_btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('Book Statistics'), findsOneWidget);
+        expect(find.text('Reading List'), findsOneWidget);
+        expect(find.text('The Pragmatic Programmer'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('public_profile_nav_btn')));
+        await tester.pumpAndSettle();
+
         // Verify compact mobile web fallback (< 960px) renders cleanly.
         tester.view.physicalSize = const Size(390, 844);
         await tester.pumpAndSettle();
@@ -733,6 +763,71 @@ void main() {
           findsOneWidget,
         );
         handle.dispose();
+      },
+    );
+
+    testWidgets(
+      'mobile ProfileView enables Fully Offline Mode revealing Export & Import Backup controls',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final cache = InMemoryLocalCacheService();
+        final authRepo = FakeAuthRepository();
+        final bookRepo = FakeBookRepository(cacheService: cache);
+        final shelfRepo = FakeShelfRepository();
+        final reviewRepo = FakeReviewRepository(bookRepository: bookRepo);
+
+        addTearDown(() async {
+          await authRepo.dispose();
+          await bookRepo.dispose();
+        });
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              localCacheServiceProvider.overrideWithValue(cache),
+              realtimeSyncServiceProvider.overrideWithValue(null),
+              authRepositoryProvider.overrideWithValue(authRepo),
+              bookRepositoryProvider.overrideWithValue(bookRepo),
+              shelfRepositoryProvider.overrideWithValue(shelfRepo),
+              reviewRepositoryProvider.overrideWithValue(reviewRepo),
+            ],
+            child: const BookNestApp(autoInitializeSession: false),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('continue_offline_btn')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('nav_profile')));
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('export_backup_btn')),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.byKey(const ValueKey('export_backup_btn')), findsOneWidget);
+        expect(find.byKey(const ValueKey('import_backup_btn')), findsOneWidget);
+
+        // Toggle offline mode off -> hides backup controls, then back on -> restores them.
+        await scrollAndTap(
+          tester,
+          find.byKey(const ValueKey('fully_offline_mode_switch')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('export_backup_btn')), findsNothing);
+
+        await scrollAndTap(
+          tester,
+          find.byKey(const ValueKey('fully_offline_mode_switch')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('export_backup_btn')), findsOneWidget);
+        expect(find.byKey(const ValueKey('import_backup_btn')), findsOneWidget);
       },
     );
   });

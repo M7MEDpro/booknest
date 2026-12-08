@@ -1,4 +1,5 @@
 import 'package:booknest/app/providers/app_providers.dart';
+import 'package:flutter/foundation.dart';
 import 'package:booknest/ui/core/theme/booknest_colors.dart';
 import 'package:booknest/ui/core/theme/booknest_typography.dart';
 import 'package:booknest/ui/core/widgets/booknest_logo_mark.dart';
@@ -190,6 +191,20 @@ class _LoginViewState extends ConsumerState<LoginView> {
                       ),
                     ),
                     const SizedBox(height: 14),
+                    if (!kIsWeb) ...[
+                      Center(
+                        child: TextButton(
+                          key: const ValueKey('continue_offline_btn'),
+                          onPressed: authState.isLoading
+                              ? null
+                              : () => ref
+                                    .read(authViewModelProvider.notifier)
+                                    .continueOffline(),
+                          child: const Text('Continue offline (local device)'),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                    ],
                     Center(
                       child: Wrap(
                         alignment: WrapAlignment.center,

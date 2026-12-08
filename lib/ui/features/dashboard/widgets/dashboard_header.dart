@@ -127,12 +127,14 @@ class DashboardHeader extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          SyncStatusPill(
-            isOffline: isOffline,
-            pendingCount: pendingSyncCount,
-            onTap: isSyncing ? null : onSyncTap,
-          ),
+          if (isOffline || pendingSyncCount > 0) ...[
+            const SizedBox(width: 8),
+            SyncStatusPill(
+              isOffline: isOffline,
+              pendingCount: pendingSyncCount,
+              onTap: isSyncing ? null : onSyncTap,
+            ),
+          ],
           ...extraActions,
         ],
       ),

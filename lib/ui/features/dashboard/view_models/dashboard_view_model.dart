@@ -370,6 +370,38 @@ class DashboardViewModel extends Notifier<DashboardState> {
     await _refreshPeerViewModels();
   }
 
+  /// Updates the reader's [annualGoal] directly from the Dashboard KPI tile.
+  Future<bool> updateAnnualGoal(int annualGoal) {
+    return updateReaderProfile(annualReadingGoal: annualGoal.clamp(1, 1000));
+  }
+
+  /// Updates profile display preferences and public handle from the Dashboard.
+  Future<bool> updateReaderProfile({
+    String? displayName,
+    int? annualReadingGoal,
+    String? username,
+    String? bio,
+    bool? isPublic,
+  }) async {
+    try {
+      final updated = await ref
+          .read(authRepositoryProvider)
+          .updateProfile(
+            displayName: displayName,
+            annualReadingGoal: annualReadingGoal,
+            username: username,
+            bio: bio,
+            isPublic: isPublic,
+          );
+      ref.read(authViewModelProvider.notifier).applyProfileUpdate(updated);
+      await _refreshPeerViewModels();
+      return true;
+    } catch (error) {
+      state = state.copyWith(errorMessage: error.toString());
+      return false;
+    }
+  }
+
   /// Clears the completion celebration banner once dismissed.
   void dismissCelebration() {
     if (state.celebratedBookTitle != null) {

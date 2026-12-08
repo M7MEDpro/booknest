@@ -2,6 +2,7 @@ import 'package:booknest/app/providers/app_providers.dart';
 import 'package:booknest/domain/models/book.dart';
 import 'package:booknest/domain/models/shelf_status.dart';
 import 'package:booknest/ui/core/theme/booknest_colors.dart';
+import 'package:booknest/ui/core/theme/booknest_typography.dart';
 import 'package:booknest/ui/core/widgets/confetti_celebration_overlay.dart';
 import 'package:booknest/ui/features/book_details/views/log_progress_sheet.dart';
 import 'package:booknest/ui/features/dashboard/widgets/currently_reading_section.dart';
@@ -99,6 +100,17 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
             },
       ),
     );
+  }
+
+  Future<void> _openEditGoalDialog(int currentGoal) async {
+    final saved = await showDialog<int>(
+      context: context,
+      builder: (_) => _EditAnnualGoalDialog(initialGoal: currentGoal),
+    );
+    if (saved == null || !mounted) {
+      return;
+    }
+    await ref.read(dashboardViewModelProvider.notifier).updateAnnualGoal(saved);
   }
 
   @override
@@ -200,6 +212,11 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                             DashboardKpiGrid(
                               analytics: analytics,
                               columns: isWide ? 4 : 2,
+                              onEditAnnualGoal: () =>
+                                  _openEditGoalDialog(analytics.annualGoal),
+                              onLogReadingSession: activeBooks.isNotEmpty
+                                  ? () => _openQuickProgress(activeBooks.first)
+                                  : widget.onAddBook,
                             ),
                           const SizedBox(height: 22),
                           if (isWide)
@@ -282,6 +299,98 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
             bookTitle: state.celebratedBookTitle!,
             onDismiss: notifier.dismissCelebration,
           ),
+      ],
+    );
+  }
+}
+
+class _EditAnnualGoalDialog extends StatefulWidget {
+  const _EditAnnualGoalDialog({required this.initialGoal});
+
+  final int initialGoal;
+
+  @override
+  State<_EditAnnualGoalDialog> createState() => _EditAnnualGoalDialogState();
+}
+
+class _EditAnnualGoalDialogState extends State<_EditAnnualGoalDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: '${widget.initialGoal}',
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final parsed = int.tryParse(_controller.text.trim());
+    if (parsed == null || parsed < 1 || parsed > 1000) {
+      setState(() => _error = 'Enter a goal between 1 and 1000 books.');
+      return;
+    }
+    Navigator.of(context).pop(parsed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = BookNestPalette.of(context);
+    return AlertDialog(
+      title: const Text('Edit annual reading goal'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const ValueKey('edit_goal_input'),
+            controller: _controller,
+            keyboardType: TextInputType.number,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: 'Books per year',
+              errorText: _error,
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final preset in const [12, 24, 36, 52])
+                ActionChip(
+                  label: Text('$preset'),
+                  onPressed: () {
+                    setState(() {
+                      _controller.text = '$preset';
+                      _error = null;
+                    });
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Updates live across Web Dashboard and Mobile.',
+            style: BookNestTypography.sans(
+              fontSize: 12,
+              color: palette.inkMuted,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const ValueKey('save_goal_dialog_btn'),
+          onPressed: _submit,
+          child: const Text('Save goal'),
+        ),
       ],
     );
   }

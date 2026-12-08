@@ -161,6 +161,24 @@ abstract interface class LocalCacheService {
 
   /// Clears all cached data for [userId].
   Future<void> clearUserCache(String userId);
+
+  /// Returns whether fully local offline-only mode is enabled on this device.
+  Future<bool> getFullyOfflineMode();
+
+  /// Persists whether fully local offline-only mode is [enabled].
+  Future<void> setFullyOfflineMode(bool enabled);
+
+  /// Returns the persisted active session `userId`, or `null` when signed out.
+  Future<String?> getActiveUserId();
+
+  /// Persists or clears the active session [userId].
+  Future<void> setActiveUserId(String? userId);
+
+  /// Exports all locally cached entities for [userId] as a JSON-serializable map.
+  Future<Map<String, dynamic>> exportUserBackup(String userId);
+
+  /// Imports [backup] entities into [userId]'s local cache, returning book count.
+  Future<int> importUserBackup(String userId, Map<String, dynamic> backup);
 }
 
 /// Hive-backed [LocalCacheService] across Android, iOS, desktop, and web IndexedDB.
@@ -177,6 +195,10 @@ class HiveLocalCacheService implements LocalCacheService {
   static const _sessionsBoxName = 'booknest_sessions';
   static const _reviewsBoxName = 'booknest_reviews';
   static const _syncQueueBoxName = 'booknest_sync_queue';
+  static const _settingsBoxName = 'booknest_settings';
+
+  static const _offlineModeKey = 'fully_offline_mode';
+  static const _activeUserIdKey = 'active_user_id';
 
   /// Optional directory override used by isolated persistence tests.
   final String? storagePathOverride;
@@ -188,6 +210,7 @@ class HiveLocalCacheService implements LocalCacheService {
   Box<String>? _sessionsBox;
   Box<String>? _reviewsBox;
   Box<String>? _syncQueueBox;
+  Box<String>? _settingsBox;
 
   Future<void> _ensureBoxesOpen() {
     if (_profilesBox != null &&
@@ -201,7 +224,9 @@ class HiveLocalCacheService implements LocalCacheService {
         _reviewsBox != null &&
         _reviewsBox!.isOpen &&
         _syncQueueBox != null &&
-        _syncQueueBox!.isOpen) {
+        _syncQueueBox!.isOpen &&
+        _settingsBox != null &&
+        _settingsBox!.isOpen) {
       return Future<void>.value();
     }
     return _openingFuture ??= _openBoxes();
@@ -221,6 +246,7 @@ class HiveLocalCacheService implements LocalCacheService {
       _sessionsBox = await Hive.openBox<String>(_sessionsBoxName);
       _reviewsBox = await Hive.openBox<String>(_reviewsBoxName);
       _syncQueueBox = await Hive.openBox<String>(_syncQueueBoxName);
+      _settingsBox = await Hive.openBox<String>(_settingsBoxName);
     } catch (_) {
       _openingFuture = null;
       rethrow;
@@ -237,6 +263,7 @@ class HiveLocalCacheService implements LocalCacheService {
       _sessionsBox,
       _reviewsBox,
       _syncQueueBox,
+      _settingsBox,
     ];
     for (final box in boxes) {
       if (box != null && box.isOpen) {
@@ -249,6 +276,7 @@ class HiveLocalCacheService implements LocalCacheService {
     _sessionsBox = null;
     _reviewsBox = null;
     _syncQueueBox = null;
+    _settingsBox = null;
   }
 
   Map<String, dynamic> _decode(String raw) =>
@@ -535,6 +563,48 @@ class HiveLocalCacheService implements LocalCacheService {
     await _deleteWhereUser(_reviewsBox!, userId);
     await _deleteWhereUser(_syncQueueBox!, userId);
   }
+
+  @override
+  Future<bool> getFullyOfflineMode() async {
+    await _ensureBoxesOpen();
+    return _settingsBox!.get(_offlineModeKey) == 'true';
+  }
+
+  @override
+  Future<void> setFullyOfflineMode(bool enabled) async {
+    await _ensureBoxesOpen();
+    await _settingsBox!.put(_offlineModeKey, enabled ? 'true' : 'false');
+  }
+
+  @override
+  Future<String?> getActiveUserId() async {
+    await _ensureBoxesOpen();
+    final value = _settingsBox!.get(_activeUserIdKey);
+    return (value == null || value.isEmpty) ? null : value;
+  }
+
+  @override
+  Future<void> setActiveUserId(String? userId) async {
+    await _ensureBoxesOpen();
+    if (userId == null || userId.isEmpty) {
+      await _settingsBox!.delete(_activeUserIdKey);
+    } else {
+      await _settingsBox!.put(_activeUserIdKey, userId);
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> exportUserBackup(String userId) async {
+    return _buildUserBackupPayload(this, userId);
+  }
+
+  @override
+  Future<int> importUserBackup(
+    String userId,
+    Map<String, dynamic> backup,
+  ) async {
+    return _restoreUserBackupPayload(this, userId, backup);
+  }
 }
 
 /// In-memory [LocalCacheService] implementation for isolated unit/E2E tests.
@@ -697,4 +767,118 @@ class InMemoryLocalCacheService implements LocalCacheService {
     _reviews.remove(userId);
     _queue.removeWhere((op) => op.userId == userId);
   }
+
+  bool _fullyOfflineMode = false;
+  String? _activeUserId;
+
+  @override
+  Future<bool> getFullyOfflineMode() async => _fullyOfflineMode;
+
+  @override
+  Future<void> setFullyOfflineMode(bool enabled) async {
+    _fullyOfflineMode = enabled;
+  }
+
+  @override
+  Future<String?> getActiveUserId() async => _activeUserId;
+
+  @override
+  Future<void> setActiveUserId(String? userId) async {
+    _activeUserId = (userId == null || userId.isEmpty) ? null : userId;
+  }
+
+  @override
+  Future<Map<String, dynamic>> exportUserBackup(String userId) async {
+    return _buildUserBackupPayload(this, userId);
+  }
+
+  @override
+  Future<int> importUserBackup(
+    String userId,
+    Map<String, dynamic> backup,
+  ) async {
+    return _restoreUserBackupPayload(this, userId, backup);
+  }
+}
+
+Future<Map<String, dynamic>> _buildUserBackupPayload(
+  LocalCacheService cache,
+  String userId,
+) async {
+  final profile = await cache.getProfile(userId);
+  final shelves = await cache.getShelves(userId);
+  final books = await cache.getBooks(userId);
+  final sessions = await cache.getSessions(userId);
+  final reviews = await cache.getReviews(userId);
+  return {
+    'version': 1,
+    'exported_at': DateTime.now().toUtc().toIso8601String(),
+    'profile': profile?.toJson(),
+    'shelves': [for (final s in shelves) s.toJson(includeBookIds: true)],
+    'books': [for (final b in books) b.toJson(includeCustomShelves: true)],
+    'sessions': [for (final s in sessions) s.toJson()],
+    'reviews': [for (final r in reviews) r.toJson()],
+  };
+}
+
+Future<int> _restoreUserBackupPayload(
+  LocalCacheService cache,
+  String userId,
+  Map<String, dynamic> backup,
+) async {
+  final rawProfile = backup['profile'];
+  if (rawProfile is Map) {
+    final map = Map<String, dynamic>.from(rawProfile)..['id'] = userId;
+    await cache.saveProfile(UserProfile.fromJson(map));
+  }
+
+  final shelves = <Shelf>[];
+  final rawShelves = backup['shelves'];
+  if (rawShelves is List) {
+    for (final entry in rawShelves) {
+      if (entry is Map) {
+        final map = Map<String, dynamic>.from(entry)..['user_id'] = userId;
+        shelves.add(Shelf.fromJson(map));
+      }
+    }
+  }
+  await cache.replaceShelves(userId, shelves);
+
+  final books = <Book>[];
+  final rawBooks = backup['books'];
+  if (rawBooks is List) {
+    for (final entry in rawBooks) {
+      if (entry is Map) {
+        final map = Map<String, dynamic>.from(entry)..['user_id'] = userId;
+        books.add(Book.fromJson(map));
+      }
+    }
+  }
+  await cache.replaceBooks(userId, books);
+
+  final sessions = <ReadingSession>[];
+  final rawSessions = backup['sessions'];
+  if (rawSessions is List) {
+    for (final entry in rawSessions) {
+      if (entry is Map) {
+        final map = Map<String, dynamic>.from(entry)..['user_id'] = userId;
+        sessions.add(ReadingSession.fromJson(map));
+      }
+    }
+  }
+  await cache.replaceSessions(userId, sessions);
+
+  final reviews = <Review>[];
+  final rawReviews = backup['reviews'];
+  if (rawReviews is List) {
+    for (final entry in rawReviews) {
+      if (entry is Map) {
+        final map = Map<String, dynamic>.from(entry)..['user_id'] = userId;
+        reviews.add(Review.fromJson(map));
+      }
+    }
+  }
+  await cache.replaceReviews(userId, reviews);
+
+  return books.length;
 }

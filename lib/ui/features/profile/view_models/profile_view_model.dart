@@ -110,11 +110,14 @@ class ProfileViewModel extends Notifier<ProfileState> {
     );
   }
 
-  /// Updates the reader's [displayName], [annualGoal], and [themeMode].
+  /// Updates display preferences, goal, theme, and MAL-style public profile settings.
   Future<void> savePreferences({
     required String displayName,
     required int annualGoal,
     required String themeMode,
+    String? username,
+    String? bio,
+    bool? isPublic,
   }) async {
     state = state.copyWith(isSaving: true, clearStatus: true);
     try {
@@ -126,6 +129,9 @@ class ProfileViewModel extends Notifier<ProfileState> {
                 : displayName.trim(),
             annualReadingGoal: annualGoal.clamp(1, 1000),
             themeMode: themeMode,
+            username: username,
+            bio: bio,
+            isPublic: isPublic,
           );
       ref.read(authViewModelProvider.notifier).applyProfileUpdate(updated);
       state = state.copyWith(
@@ -140,6 +146,95 @@ class ProfileViewModel extends Notifier<ProfileState> {
         isSaving: false,
         statusMessage: 'Unable to save profile: $error',
       );
+    }
+  }
+
+  /// Toggles 100% local Hive-only offline operation and refreshes active data.
+  Future<void> setFullyOfflineMode(bool enabled) async {
+    state = state.copyWith(isSaving: true, clearStatus: true);
+    try {
+      await ref.read(fullyOfflineModeProvider.notifier).setEnabled(enabled);
+      final realtime = ref.read(realtimeSyncServiceProvider);
+      if (realtime != null) {
+        if (enabled) {
+          await realtime.unsubscribe();
+        } else if (state.profile != null) {
+          await realtime.subscribeForUser(state.profile!.userId);
+        }
+      }
+      await load();
+      await ref.read(dashboardViewModelProvider.notifier).load();
+      await ref.read(libraryViewModelProvider.notifier).loadLibrary();
+      await ref.read(analyticsViewModelProvider.notifier).load();
+      state = state.copyWith(
+        isSaving: false,
+        statusMessage: enabled
+            ? 'Fully offline mode enabled. All reads and writes stay in local Hive storage.'
+            : 'Cloud sync mode restored.',
+      );
+    } catch (error) {
+      state = state.copyWith(
+        isSaving: false,
+        statusMessage: 'Failed to toggle offline mode: $error',
+      );
+    }
+  }
+
+  /// Exports all cached Hive data for the active reader as a JSON backup map + optional file path.
+  Future<({Map<String, dynamic> payload, String? filePath})>
+  exportBackup() async {
+    final uid =
+        state.profile?.userId ??
+        ref.read(authViewModelProvider).currentUser?.userId ??
+        'offline-local-reader';
+    final payload = await ref
+        .read(localCacheServiceProvider)
+        .exportUserBackup(uid);
+    final filePath = await ref
+        .read(localBackupFileServiceProvider)
+        .saveBackupFile(payload);
+    state = state.copyWith(
+      statusMessage: filePath != null
+          ? 'Backup exported to $filePath'
+          : 'Backup JSON prepared for export.',
+    );
+    return (payload: payload, filePath: filePath);
+  }
+
+  /// Imports a parsed JSON [backup] map into local Hive storage and refreshes state.
+  Future<int> importBackup(Map<String, dynamic> backup) async {
+    final uid =
+        state.profile?.userId ??
+        ref.read(authViewModelProvider).currentUser?.userId ??
+        'offline-local-reader';
+    state = state.copyWith(isSaving: true, clearStatus: true);
+    try {
+      final count = await ref
+          .read(localCacheServiceProvider)
+          .importUserBackup(uid, backup);
+      final restoredProfile = await ref
+          .read(localCacheServiceProvider)
+          .getProfile(uid);
+      if (restoredProfile != null) {
+        ref
+            .read(authViewModelProvider.notifier)
+            .applyProfileUpdate(restoredProfile);
+      }
+      await load();
+      await ref.read(dashboardViewModelProvider.notifier).load();
+      await ref.read(libraryViewModelProvider.notifier).loadLibrary();
+      await ref.read(analyticsViewModelProvider.notifier).load();
+      state = state.copyWith(
+        isSaving: false,
+        statusMessage: 'Imported $count books into local Hive storage.',
+      );
+      return count;
+    } catch (error) {
+      state = state.copyWith(
+        isSaving: false,
+        statusMessage: 'Import failed: $error',
+      );
+      rethrow;
     }
   }
 

@@ -149,5 +149,63 @@ void main() {
         expect(await cache.getPendingSyncOperations(uid), isEmpty);
       },
     );
+
+    test(
+      'persists fully offline mode, active session userId, and exports/imports JSON backup across reopen',
+      () async {
+        const uid = 'u-offline-1';
+        await cache.setFullyOfflineMode(true);
+        await cache.setActiveUserId(uid);
+
+        final profile = UserProfile(
+          userId: uid,
+          email: 'offline@local.device',
+          displayName: 'Local Reader',
+          annualReadingGoal: 36,
+          avatarUrl: '',
+          themeMode: 'dark',
+          username: 'local-reader',
+          bio: 'Offline archive',
+          isPublic: false,
+          createdAt: DateTime.utc(2026, 4, 1),
+        );
+        await cache.saveProfile(profile);
+
+        final book = Book(
+          bookId: 'b-off-1',
+          userId: uid,
+          title: 'Pragmatic Programmer',
+          author: 'David Thomas',
+          isbn: '9780135957059',
+          totalPages: 352,
+          currentPage: 352,
+          coverUrl: '',
+          shelfStatus: ShelfStatus.completed,
+          genre: 'Software Engineering',
+          createdAt: DateTime.utc(2026, 4, 2),
+          completedAt: DateTime.utc(2026, 4, 10),
+        );
+        await cache.upsertBook(book);
+
+        final backup = await cache.exportUserBackup(uid);
+        await cache.clearUserCache(uid);
+        expect(await cache.getBooks(uid), isEmpty);
+
+        final importedCount = await cache.importUserBackup(uid, backup);
+        expect(importedCount, equals(1));
+
+        // Simulate cold restart by closing & reopening Hive boxes on the same directory.
+        await cache.close();
+        cache = HiveLocalCacheService(storagePathOverride: tempDir.path);
+
+        expect(await cache.getFullyOfflineMode(), isTrue);
+        expect(await cache.getActiveUserId(), equals(uid));
+        expect((await cache.getProfile(uid))?.annualReadingGoal, equals(36));
+        expect(
+          (await cache.getBooks(uid)).single.title,
+          equals('Pragmatic Programmer'),
+        );
+      },
+    );
   });
 }

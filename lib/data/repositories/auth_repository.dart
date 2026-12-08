@@ -36,12 +36,20 @@ abstract interface class AuthRepository {
   /// Updates the reader's [annualGoal] target.
   Future<UserProfile> updateGoal(int annualGoal);
 
-  /// Updates profile display preferences such as [displayName] and [themeMode].
+  /// Restores or creates a local-only offline reader session stored in Hive.
+  Future<UserProfile> startOfflineSession({
+    String displayName = 'Offline Reader',
+  });
+
+  /// Updates profile display preferences and public handle settings.
   Future<UserProfile> updateProfile({
     String? displayName,
     int? annualReadingGoal,
     String? avatarUrl,
     String? themeMode,
+    String? username,
+    String? bio,
+    bool? isPublic,
   });
 
   /// Uploads raw avatar [bytes] and returns the updated [UserProfile].

@@ -15,17 +15,20 @@ class BookNestLogoMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = BookNestPalette.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: size,
       height: size,
       padding: EdgeInsets.all((size * 0.1).clamp(2.0, 5.0)),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: palette.surfaceTinted,
         borderRadius: BorderRadius.circular(borderRadius),
         border: Border.all(color: palette.border),
       ),
       child: Image.asset(
-        'assets/images/booknest_mark.png',
+        isDark
+            ? 'assets/images/booknest_mark_dark.png'
+            : 'assets/images/booknest_mark_light.png',
         fit: BoxFit.contain,
         semanticLabel: 'BookNest logo',
       ),

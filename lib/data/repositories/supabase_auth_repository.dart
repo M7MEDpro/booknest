@@ -5,6 +5,8 @@ import 'package:booknest/data/repositories/repository_exceptions.dart';
 import 'package:booknest/data/services/local_cache_service.dart';
 import 'package:booknest/data/services/storage_service.dart';
 import 'package:booknest/data/services/supabase_config.dart';
+import 'package:booknest/domain/models/shelf.dart';
+import 'package:booknest/domain/models/shelf_status.dart';
 import 'package:booknest/domain/models/user_profile.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -17,9 +19,14 @@ class SupabaseAuthRepository implements AuthRepository {
     required this._client,
     required this._cacheService,
     required this._storageService,
+    bool Function()? isFullyOfflineMode,
     Uuid? uuid,
-  }) : _uuid = uuid ?? const Uuid() {
+  }) : _isFullyOfflineMode = isFullyOfflineMode ?? (() => false),
+       _uuid = uuid ?? const Uuid() {
     _authSubscription = _client.auth.onAuthStateChange.listen((state) async {
+      if (_isFullyOfflineMode()) {
+        return;
+      }
       final session = state.session;
       if (session == null) {
         _currentUser = null;
@@ -38,7 +45,9 @@ class SupabaseAuthRepository implements AuthRepository {
   final SupabaseClient _client;
   final LocalCacheService _cacheService;
   final StorageService _storageService;
+  final bool Function() _isFullyOfflineMode;
   final Uuid _uuid;
+  static const String _offlineDefaultUserId = 'offline-local-reader';
   final StreamController<UserProfile?> _authController =
       StreamController<UserProfile?>.broadcast();
   StreamSubscription<AuthState>? _authSubscription;
@@ -53,8 +62,22 @@ class SupabaseAuthRepository implements AuthRepository {
 
   @override
   Future<bool> hasValidSession() async {
+    if (_isFullyOfflineMode()) {
+      final savedId = await _cacheService.getActiveUserId();
+      if (savedId != null &&
+          (await _cacheService.getProfile(savedId)) != null) {
+        return true;
+      }
+      return _currentUser != null;
+    }
+
     final session = _client.auth.currentSession;
     if (session == null) {
+      final savedId = await _cacheService.getActiveUserId();
+      if (savedId != null &&
+          (await _cacheService.getProfile(savedId)) != null) {
+        return true;
+      }
       return false;
     }
     if (session.isExpired) {
@@ -62,7 +85,8 @@ class SupabaseAuthRepository implements AuthRepository {
         final refreshed = await _client.auth.refreshSession();
         return refreshed.session != null && !refreshed.session!.isExpired;
       } catch (_) {
-        return false;
+        final savedProfile = await _cacheService.getProfile(session.user.id);
+        return savedProfile != null;
       }
     }
     return true;
@@ -107,6 +131,7 @@ class SupabaseAuthRepository implements AuthRepository {
         createdAt: DateTime.now().toUtc(),
       );
       await _cacheService.saveProfile(profile);
+      await _cacheService.setActiveUserId(profile.userId);
       _currentUser = profile;
       _authController.add(profile);
       return profile;
@@ -141,6 +166,8 @@ class SupabaseAuthRepository implements AuthRepository {
             themeMode: 'system',
             createdAt: DateTime.now().toUtc(),
           );
+      await _cacheService.saveProfile(profile);
+      await _cacheService.setActiveUserId(profile.userId);
       _currentUser = profile;
       _authController.add(profile);
       return profile;
@@ -150,13 +177,87 @@ class SupabaseAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<UserProfile> startOfflineSession({
+    String displayName = 'Offline Reader',
+  }) async {
+    await _cacheService.setFullyOfflineMode(true);
+    final savedId = await _cacheService.getActiveUserId();
+    final targetId = (savedId != null && savedId.isNotEmpty)
+        ? savedId
+        : _offlineDefaultUserId;
+
+    var profile = await _cacheService.getProfile(targetId);
+    if (profile == null) {
+      profile = UserProfile(
+        userId: targetId,
+        email: 'offline@local.device',
+        displayName: displayName.trim().isEmpty
+            ? 'Offline Reader'
+            : displayName.trim(),
+        annualReadingGoal: 24,
+        avatarUrl: '',
+        themeMode: 'system',
+        username: 'local-reader',
+        bio: '',
+        isPublic: false,
+        createdAt: DateTime.now().toUtc(),
+      );
+      await _cacheService.saveProfile(profile);
+    }
+
+    final existingShelves = await _cacheService.getShelves(targetId);
+    if (existingShelves.isEmpty) {
+      await _cacheService.replaceShelves(targetId, [
+        Shelf(
+          shelfId: '$targetId-reading',
+          userId: targetId,
+          shelfName: ShelfStatus.currentlyReading.displayLabel,
+          isDefault: true,
+          systemStatus: ShelfStatus.currentlyReading,
+          sortOrder: 1,
+          bookCount: 0,
+        ),
+        Shelf(
+          shelfId: '$targetId-want',
+          userId: targetId,
+          shelfName: ShelfStatus.wantToRead.displayLabel,
+          isDefault: true,
+          systemStatus: ShelfStatus.wantToRead,
+          sortOrder: 2,
+          bookCount: 0,
+        ),
+        Shelf(
+          shelfId: '$targetId-completed',
+          userId: targetId,
+          shelfName: ShelfStatus.completed.displayLabel,
+          isDefault: true,
+          systemStatus: ShelfStatus.completed,
+          sortOrder: 3,
+          bookCount: 0,
+        ),
+      ]);
+    }
+
+    await _cacheService.setActiveUserId(profile.userId);
+    _currentUser = profile;
+    if (!_authController.isClosed) {
+      _authController.add(profile);
+    }
+    return profile;
+  }
+
+  @override
   Future<void> signOut() async {
-    final uid = _client.auth.currentUser?.id;
+    final uid = _client.auth.currentUser?.id ?? _currentUser?.userId;
+    final offlineOnly = _isFullyOfflineMode();
     try {
-      await _client.auth.signOut();
+      if (!offlineOnly) {
+        await _client.auth.signOut();
+      }
     } finally {
       _currentUser = null;
-      if (uid != null) {
+      await _cacheService.setActiveUserId(null);
+      if (!offlineOnly && uid != null) {
         await _cacheService.clearUserCache(uid);
       }
       if (!_authController.isClosed) {
@@ -167,8 +268,30 @@ class SupabaseAuthRepository implements AuthRepository {
 
   @override
   Future<UserProfile?> fetchProfile() async {
+    if (_isFullyOfflineMode()) {
+      final savedId =
+          _currentUser?.userId ?? await _cacheService.getActiveUserId();
+      if (savedId == null) {
+        return _currentUser;
+      }
+      final cached = await _cacheService.getProfile(savedId);
+      if (cached != null) {
+        _currentUser = cached;
+        return cached;
+      }
+      return startOfflineSession();
+    }
+
     final authUser = _client.auth.currentUser;
     if (authUser == null) {
+      final savedId = await _cacheService.getActiveUserId();
+      if (savedId != null) {
+        final cached = await _cacheService.getProfile(savedId);
+        if (cached != null) {
+          _currentUser = cached;
+          return cached;
+        }
+      }
       _currentUser = null;
       return null;
     }
@@ -191,11 +314,13 @@ class SupabaseAuthRepository implements AuthRepository {
         );
         await _client.from('profiles').upsert(fallback.toJson());
         await _cacheService.saveProfile(fallback);
+        await _cacheService.setActiveUserId(fallback.userId);
         _currentUser = fallback;
         return fallback;
       }
       final profile = UserProfile.fromJson(row);
       await _cacheService.saveProfile(profile);
+      await _cacheService.setActiveUserId(profile.userId);
       _currentUser = profile;
       return profile;
     } catch (_) {
@@ -216,17 +341,26 @@ class SupabaseAuthRepository implements AuthRepository {
     int? annualReadingGoal,
     String? avatarUrl,
     String? themeMode,
+    String? username,
+    String? bio,
+    bool? isPublic,
   }) async {
-    final authUser = _client.auth.currentUser;
-    if (authUser == null) {
+    final offlineOnly = _isFullyOfflineMode();
+    final activeId = offlineOnly
+        ? (_currentUser?.userId ?? await _cacheService.getActiveUserId())
+        : (_client.auth.currentUser?.id ??
+              _currentUser?.userId ??
+              await _cacheService.getActiveUserId());
+    if (activeId == null) {
       throw const AppAuthException('No active user session.');
     }
     final existing = _currentUser ?? await fetchProfile();
+    final normalizedUsername = username?.trim().toLowerCase();
     final updated =
         (existing ??
                 UserProfile(
-                  userId: authUser.id,
-                  email: authUser.email ?? '',
+                  userId: activeId,
+                  email: _client.auth.currentUser?.email ?? '',
                   displayName: 'Reader',
                   annualReadingGoal: 24,
                   avatarUrl: '',
@@ -238,30 +372,59 @@ class SupabaseAuthRepository implements AuthRepository {
               annualReadingGoal: annualReadingGoal,
               avatarUrl: avatarUrl,
               themeMode: themeMode,
+              username: normalizedUsername != null && normalizedUsername.isEmpty
+                  ? null
+                  : normalizedUsername,
+              bio: bio,
+              isPublic: isPublic,
             );
 
     await _cacheService.saveProfile(updated);
+    await _cacheService.setActiveUserId(updated.userId);
     _currentUser = updated;
     if (!_authController.isClosed) {
       _authController.add(updated);
     }
 
+    if (offlineOnly || _client.auth.currentUser == null) {
+      return updated;
+    }
+
     try {
-      await _client
-          .from('profiles')
-          .update({
-            'display_name': updated.displayName,
-            'annual_reading_goal': updated.annualReadingGoal,
-            'avatar_url': updated.avatarUrl,
-            'theme_mode': updated.themeMode,
-            'updated_at': DateTime.now().toUtc().toIso8601String(),
-          })
-          .eq('id', authUser.id);
+      final payload = <String, dynamic>{
+        'display_name': updated.displayName,
+        'annual_reading_goal': updated.annualReadingGoal,
+        'avatar_url': updated.avatarUrl,
+        'theme_mode': updated.themeMode,
+        'bio': updated.bio,
+        'is_public': updated.isPublic,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      if (updated.username.isNotEmpty) {
+        payload['username'] = updated.username;
+      }
+      await _client.from('profiles').update(payload).eq('id', activeId);
+    } on PostgrestException catch (error) {
+      if (error.message.toLowerCase().contains('username')) {
+        throw const AppAuthException(
+          'Username must be 3–32 lowercase letters, numbers, hyphens, or underscores and not taken.',
+        );
+      }
+      await _cacheService.enqueueSyncOperation(
+        PendingSyncOperation(
+          id: _uuid.v4(),
+          userId: activeId,
+          entityType: SyncEntityType.profile,
+          operation: 'update',
+          payload: updated.toJson(),
+          createdAt: DateTime.now().toUtc(),
+        ),
+      );
     } catch (_) {
       await _cacheService.enqueueSyncOperation(
         PendingSyncOperation(
           id: _uuid.v4(),
-          userId: authUser.id,
+          userId: activeId,
           entityType: SyncEntityType.profile,
           operation: 'update',
           payload: updated.toJson(),

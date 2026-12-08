@@ -72,6 +72,9 @@ class UserProfile extends Equatable {
     required this.avatarUrl,
     required this.themeMode,
     required this.createdAt,
+    this.username = '',
+    this.bio = '',
+    this.isPublic = true,
   });
 
   /// Deserializes a [UserProfile] from a Supabase or local JSON [json] map.
@@ -83,6 +86,9 @@ class UserProfile extends Equatable {
       annualReadingGoal: (json['annual_reading_goal'] as num?)?.toInt() ?? 24,
       avatarUrl: (json['avatar_url'] ?? '') as String,
       themeMode: (json['theme_mode'] ?? 'system') as String,
+      username: (json['username'] ?? '') as String,
+      bio: (json['bio'] ?? '') as String,
+      isPublic: (json['is_public'] as bool?) ?? true,
       createdAt:
           DateTime.tryParse((json['created_at'] ?? '') as String) ??
           DateTime.now().toUtc(),
@@ -107,6 +113,15 @@ class UserProfile extends Equatable {
   /// Preferred theme setting (`system`, `light`, or `dark`).
   final String themeMode;
 
+  /// Unique public handle used for `/u/<username>` showcase URLs.
+  final String username;
+
+  /// Short reader bio displayed on the public reader profile page.
+  final String bio;
+
+  /// Whether this reader's library and reviews are publicly viewable.
+  final bool isPublic;
+
   /// Timestamp when the reader profile was created.
   final DateTime createdAt;
 
@@ -119,6 +134,9 @@ class UserProfile extends Equatable {
       'annual_reading_goal': annualReadingGoal,
       'avatar_url': avatarUrl,
       'theme_mode': themeMode,
+      'username': username,
+      'bio': bio,
+      'is_public': isPublic,
       'created_at': createdAt.toUtc().toIso8601String(),
     };
   }
@@ -131,6 +149,9 @@ class UserProfile extends Equatable {
     int? annualReadingGoal,
     String? avatarUrl,
     String? themeMode,
+    String? username,
+    String? bio,
+    bool? isPublic,
     DateTime? createdAt,
   }) {
     return UserProfile(
@@ -140,6 +161,9 @@ class UserProfile extends Equatable {
       annualReadingGoal: annualReadingGoal ?? this.annualReadingGoal,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       themeMode: themeMode ?? this.themeMode,
+      username: username ?? this.username,
+      bio: bio ?? this.bio,
+      isPublic: isPublic ?? this.isPublic,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -152,5 +176,8 @@ class UserProfile extends Equatable {
     annualReadingGoal,
     avatarUrl,
     themeMode,
+    username,
+    bio,
+    isPublic,
   ];
 }

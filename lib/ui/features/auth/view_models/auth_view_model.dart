@@ -90,11 +90,12 @@ class AuthViewModel extends Notifier<AuthState> {
     );
   }
 
-  /// Refreshes the active session profile on application startup.
+  /// Refreshes the active session profile and offline flag on startup.
   Future<void> initialize() async {
     final repo = ref.read(authRepositoryProvider);
     state = state.copyWith(isLoading: true, clearError: true);
     try {
+      await ref.read(fullyOfflineModeProvider.notifier).load();
       final hasSession = await repo.hasValidSession();
       if (hasSession) {
         final profile = await repo.fetchProfile();
@@ -108,6 +109,33 @@ class AuthViewModel extends Notifier<AuthState> {
       }
     } finally {
       state = state.copyWith(isLoading: false);
+    }
+  }
+
+  /// Starts or resumes a 100% local Hive offline session without cloud auth.
+  Future<bool> continueOffline({String displayName = 'Offline Reader'}) async {
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      await ref.read(fullyOfflineModeProvider.notifier).setEnabled(true);
+      final realtime = ref.read(realtimeSyncServiceProvider);
+      if (realtime != null) {
+        await realtime.unsubscribe();
+      }
+      final profile = await ref
+          .read(authRepositoryProvider)
+          .startOfflineSession(displayName: displayName);
+      state = state.copyWith(
+        currentUser: profile,
+        themeMode: _parseThemeMode(profile.themeMode),
+        isLoading: false,
+      );
+      return true;
+    } catch (error) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: 'Unable to open offline session: $error',
+      );
+      return false;
     }
   }
 

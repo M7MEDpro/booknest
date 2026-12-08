@@ -22,15 +22,23 @@ class SupabaseBookRepository implements BookRepository {
     required this._metadataService,
     required this._storageService,
     this._realtimeSyncService,
+    bool Function()? isFullyOfflineMode,
     Uuid? uuid,
-  }) : _uuid = uuid ?? const Uuid();
+  }) : _isFullyOfflineMode = isFullyOfflineMode ?? (() => false),
+       _uuid = uuid ?? const Uuid();
 
   final SupabaseClient _client;
   final LocalCacheService _cacheService;
   final ExternalMetadataService _metadataService;
   final StorageService _storageService;
   final RealtimeSyncService? _realtimeSyncService;
+  final bool Function() _isFullyOfflineMode;
   final Uuid _uuid;
+
+  Future<String?> _effectiveUserId() async {
+    return _client.auth.currentUser?.id ??
+        await _cacheService.getActiveUserId();
+  }
 
   int _pendingSyncCount = 0;
   bool _isOffline = false;
@@ -48,6 +56,10 @@ class SupabaseBookRepository implements BookRepository {
   @override
   Future<List<Book>> fetchUserBooks(String userId) async {
     await _refreshPendingCount(userId);
+    if (_isFullyOfflineMode()) {
+      _isOffline = true;
+      return _cacheService.getBooks(userId);
+    }
     try {
       final rows = await _client
           .from('books')
@@ -96,6 +108,10 @@ class SupabaseBookRepository implements BookRepository {
         ? book.copyWith(bookId: _uuid.v4())
         : book;
     await _cacheService.upsertBook(normalizedBook);
+    if (_isFullyOfflineMode()) {
+      _isOffline = true;
+      return normalizedBook;
+    }
 
     try {
       final payload = normalizedBook.toJson();
@@ -128,6 +144,10 @@ class SupabaseBookRepository implements BookRepository {
   @override
   Future<Book> updateBook(Book book) async {
     await _cacheService.upsertBook(book);
+    if (_isFullyOfflineMode()) {
+      _isOffline = true;
+      return book;
+    }
     try {
       final row = await _client
           .from('books')
@@ -186,8 +206,12 @@ class SupabaseBookRepository implements BookRepository {
 
   @override
   Future<void> deleteBook(String bookId) async {
-    final uid = _client.auth.currentUser?.id;
+    final uid = await _effectiveUserId();
     await _cacheService.deleteBook(bookId);
+    if (_isFullyOfflineMode()) {
+      _isOffline = true;
+      return;
+    }
     try {
       await _client.from('books').delete().eq('id', bookId);
       _isOffline = false;
@@ -223,6 +247,13 @@ class SupabaseBookRepository implements BookRepository {
       durationMinutes: durationMinutes,
       notes: notes,
     );
+
+    if (_isFullyOfflineMode()) {
+      _isOffline = true;
+      await _cacheService.upsertBook(localBook);
+      await _cacheService.upsertSession(localSession);
+      return BookProgressSaveResult(book: localBook, session: localSession);
+    }
 
     try {
       final response = await _client.rpc<Map<String, dynamic>>(
@@ -284,6 +315,16 @@ class SupabaseBookRepository implements BookRepository {
 
   @override
   Future<List<ReadingSession>> fetchSessionsForBook(String bookId) async {
+    if (_isFullyOfflineMode()) {
+      _isOffline = true;
+      final uid = await _effectiveUserId();
+      if (uid == null) {
+        return const [];
+      }
+      final cached = await _cacheService.getSessions(uid);
+      return cached.where((s) => s.bookId == bookId).toList()
+        ..sort((a, b) => b.sessionDate.compareTo(a.sessionDate));
+    }
     try {
       final rows = await _client
           .from('reading_sessions')
@@ -297,7 +338,7 @@ class SupabaseBookRepository implements BookRepository {
       _isOffline = false;
       return sessions;
     } catch (_) {
-      final uid = _client.auth.currentUser?.id;
+      final uid = await _effectiveUserId();
       if (uid == null) {
         return const [];
       }
@@ -309,6 +350,11 @@ class SupabaseBookRepository implements BookRepository {
 
   @override
   Future<List<ReadingSession>> fetchAllUserSessions(String userId) async {
+    if (_isFullyOfflineMode()) {
+      _isOffline = true;
+      final cached = await _cacheService.getSessions(userId);
+      return cached..sort((a, b) => b.sessionDate.compareTo(a.sessionDate));
+    }
     try {
       final rows = await _client
           .from('reading_sessions')
@@ -348,6 +394,11 @@ class SupabaseBookRepository implements BookRepository {
 
   @override
   Future<int> syncPendingChanges(String userId) async {
+    if (_isFullyOfflineMode()) {
+      _isOffline = true;
+      await _refreshPendingCount(userId);
+      return 0;
+    }
     final ops = await _cacheService.getPendingSyncOperations(userId);
     var synced = 0;
     for (final op in ops) {

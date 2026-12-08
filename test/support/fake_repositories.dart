@@ -3,17 +3,20 @@ import 'dart:typed_data';
 
 import 'package:booknest/data/repositories/auth_repository.dart';
 import 'package:booknest/data/repositories/book_repository.dart';
+import 'package:booknest/data/repositories/public_profile_repository.dart';
 import 'package:booknest/data/repositories/repository_exceptions.dart';
 import 'package:booknest/data/repositories/review_repository.dart';
 import 'package:booknest/data/repositories/shelf_repository.dart';
 import 'package:booknest/data/services/local_cache_service.dart';
 import 'package:booknest/domain/models/book.dart';
 import 'package:booknest/domain/models/book_metadata.dart';
+import 'package:booknest/domain/models/public_reader_profile.dart';
 import 'package:booknest/domain/models/reading_session.dart';
 import 'package:booknest/domain/models/review.dart';
 import 'package:booknest/domain/models/shelf.dart';
 import 'package:booknest/domain/models/shelf_status.dart';
 import 'package:booknest/domain/models/user_profile.dart';
+import 'package:booknest/domain/use_cases/compute_reading_analytics_use_case.dart';
 import 'package:uuid/uuid.dart';
 
 /// Deterministic in-memory [AuthRepository] for unit, widget, and E2E tests.
@@ -66,6 +69,12 @@ class FakeAuthRepository implements AuthRepository {
       annualReadingGoal: annualReadingGoal,
       avatarUrl: '',
       themeMode: 'system',
+      username: displayName.trim().toLowerCase().replaceAll(
+        RegExp(r'[^a-z0-9]+'),
+        '-',
+      ),
+      bio: '',
+      isPublic: true,
       createdAt: DateTime.now().toUtc(),
     );
     _accounts[normalizedEmail] = profile;
@@ -93,6 +102,29 @@ class FakeAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<UserProfile> startOfflineSession({
+    String displayName = 'Offline Reader',
+  }) async {
+    final profile = UserProfile(
+      userId: 'offline-local-reader',
+      email: 'offline@local.device',
+      displayName: displayName,
+      annualReadingGoal: 24,
+      avatarUrl: '',
+      themeMode: 'system',
+      username: 'local-reader',
+      bio: '',
+      isPublic: false,
+      createdAt: DateTime.now().toUtc(),
+    );
+    _currentUser = profile;
+    _accounts[profile.email] = profile;
+    _hasValidSession = true;
+    _controller.add(profile);
+    return profile;
+  }
+
+  @override
   Future<void> signOut() async {
     _currentUser = null;
     _controller.add(null);
@@ -111,6 +143,9 @@ class FakeAuthRepository implements AuthRepository {
     int? annualReadingGoal,
     String? avatarUrl,
     String? themeMode,
+    String? username,
+    String? bio,
+    bool? isPublic,
   }) async {
     final existing = _currentUser;
     if (existing == null) {
@@ -121,11 +156,25 @@ class FakeAuthRepository implements AuthRepository {
       annualReadingGoal: annualReadingGoal,
       avatarUrl: avatarUrl,
       themeMode: themeMode,
+      username: username,
+      bio: bio,
+      isPublic: isPublic,
     );
     _currentUser = updated;
     _accounts[updated.email] = updated;
     _controller.add(updated);
     return updated;
+  }
+
+  /// Resolves a seeded/active account by public [username] for tests.
+  UserProfile? findByUsername(String username) {
+    final normalized = username.trim().toLowerCase();
+    for (final user in [_currentUser, ..._accounts.values]) {
+      if (user != null && user.username.toLowerCase() == normalized) {
+        return user;
+      }
+    }
+    return null;
   }
 
   @override
@@ -545,5 +594,63 @@ class FakeReviewRepository implements ReviewRepository {
         await _bookRepository.updateBook(existing.first.copyWith(rating: 0.0));
       }
     }
+  }
+}
+
+/// Deterministic in-memory [PublicProfileRepository] for unit/E2E tests.
+class FakePublicProfileRepository implements PublicProfileRepository {
+  FakePublicProfileRepository({
+    required FakeAuthRepository authRepository,
+    required FakeBookRepository bookRepository,
+    required FakeReviewRepository reviewRepository,
+  }) : _auth = authRepository,
+       _books = bookRepository,
+       _reviews = reviewRepository;
+
+  final FakeAuthRepository _auth;
+  final FakeBookRepository _books;
+  final FakeReviewRepository _reviews;
+
+  @override
+  Future<PublicReaderProfile?> fetchByUsername(String username) async {
+    final profile = _auth.findByUsername(username);
+    if (profile == null || !profile.isPublic) {
+      return null;
+    }
+    final books = _books.remoteBooksSnapshot
+        .where((b) => b.userId == profile.userId)
+        .toList();
+    final reviews = await _reviews.fetchAllUserReviews(profile.userId);
+    final sessions = await _books.fetchAllUserSessions(profile.userId);
+    final analytics = const ComputeReadingAnalyticsUseCase().execute(
+      books: books,
+      sessions: sessions,
+      annualGoal: profile.annualReadingGoal,
+      selectedYear: DateTime.now().year,
+    );
+    final scores = reviews
+        .where((r) => r.starRating > 0)
+        .map((r) => r.starRating.toDouble())
+        .toList();
+    final meanScore = scores.isEmpty
+        ? 0.0
+        : scores.reduce((a, b) => a + b) / scores.length;
+    return PublicReaderProfile(
+      profile: profile,
+      books: books,
+      reviews: reviews,
+      sessions: sessions,
+      analytics: analytics,
+      meanScore: meanScore,
+      currentlyReadingCount: books
+          .where((b) => b.shelfStatus == ShelfStatus.currentlyReading)
+          .length,
+      completedCount: books
+          .where((b) => b.shelfStatus == ShelfStatus.completed)
+          .length,
+      wantToReadCount: books
+          .where((b) => b.shelfStatus == ShelfStatus.wantToRead)
+          .length,
+    );
   }
 }
